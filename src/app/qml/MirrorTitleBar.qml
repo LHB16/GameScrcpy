@@ -383,8 +383,8 @@ Item {
 
                 Rectangle {
                     Layout.fillWidth: true
+                    Layout.preferredHeight: Theme.size.stroke
                     visible: sizePopup.independent
-                    height: Theme.size.stroke
                     color: Theme.glass.divider
                 }
 

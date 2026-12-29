@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   portable:
-    name: Windows Portable (MSVC, Qt 6.12, LTO)
+    name: Windows Portable (MSVC, Qt 6.12)
     runs-on: windows-2022
     timeout-minutes: 150
     steps:
@@ -51,7 +51,7 @@ jobs:
         shell: pwsh
         run: |
           $env:GS_QT_DIR = $env:QT_ROOT_DIR
-          cmake --preset msvc-release
+          cmake --preset msvc-release -DGS_BUILD_TESTS=OFF -DCMAKE_INTERPROCEDURAL_OPTIMIZATION=OFF
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build --preset msvc-release
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
