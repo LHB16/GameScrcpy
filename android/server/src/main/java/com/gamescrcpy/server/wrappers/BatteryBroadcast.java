@@ -12,22 +12,42 @@ public final class BatteryBroadcast implements DeviceStatusSampler.Battery {
 
     private static final String[] REGISTER_METHODS = {"registerReceiverWithFeature", "registerReceiver"};
 
-    private final IInterface activities;
-    private final Method register;
+    public interface FallbackFactory {
+        DeviceStatusSampler.Battery create() throws PlatformException;
+    }
+
+    interface StickyReader {
+        DeviceStatusSampler.BatteryReading read() throws ReflectiveOperationException;
+    }
+
+    private final StickyReader stickyReader;
+    private final FallbackFactory fallbackFactory;
     private final IntentFilter filter = new IntentFilter(Intent.ACTION_BATTERY_CHANGED);
+    private DeviceStatusSampler.Battery fallback;
+    private boolean fallbackTried;
+    private boolean fallbackActive;
     private boolean warned;
 
-    private BatteryBroadcast(IInterface activities, Method register) {
-        this.activities = activities;
-        this.register = register;
+    private BatteryBroadcast(IInterface activities, Method register, FallbackFactory fallbackFactory) {
+        this.fallbackFactory = fallbackFactory;
+        this.stickyReader = () -> readSticky(activities, register);
+    }
+
+    BatteryBroadcast(StickyReader stickyReader, FallbackFactory fallbackFactory) {
+        this.stickyReader = stickyReader;
+        this.fallbackFactory = fallbackFactory;
     }
 
     public static BatteryBroadcast create() throws PlatformException {
+        return create(null);
+    }
+
+    public static BatteryBroadcast create(FallbackFactory fallbackFactory) throws PlatformException {
         final IInterface activities = SystemServices.get("activity", "android.app.IActivityManager");
         for (String name : REGISTER_METHODS) {
             final Method register = stickyLookup(activities.getClass(), name);
             if (register != null) {
-                return new BatteryBroadcast(activities, register);
+                return new BatteryBroadcast(activities, register, fallbackFactory);
             }
         }
         throw new PlatformException("the activity manager hands out no sticky broadcasts");
@@ -35,15 +55,25 @@ public final class BatteryBroadcast implements DeviceStatusSampler.Battery {
 
     @Override
     public synchronized DeviceStatusSampler.BatteryReading read() {
-        final Intent sticky;
-        try {
-            sticky = (Intent) register.invoke(activities, arguments(register.getParameterTypes()));
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            warn("the battery broadcast cannot be read", e);
-            return null;
+        if (fallbackActive) {
+            return fallback.read();
         }
+        final DeviceStatusSampler.BatteryReading reading;
+        try {
+            reading = stickyReader.read();
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return readFallback("the battery broadcast cannot be read", e);
+        }
+        if (reading == null) {
+            return readFallback("the phone has sent no battery broadcast", null);
+        }
+        return reading;
+    }
+
+    private DeviceStatusSampler.BatteryReading readSticky(IInterface activities, Method register)
+            throws ReflectiveOperationException {
+        final Intent sticky = (Intent) register.invoke(activities, arguments(register.getParameterTypes()));
         if (sticky == null) {
-            warn("the phone has sent no battery broadcast", null);
             return null;
         }
         return new DeviceStatusSampler.BatteryReading(
@@ -53,6 +83,27 @@ public final class BatteryBroadcast implements DeviceStatusSampler.Battery {
                 sticky.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN),
                 sticky.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0),
                 sticky.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Integer.MIN_VALUE));
+    }
+
+    private DeviceStatusSampler.BatteryReading readFallback(String reason, Exception cause) {
+        if (fallbackFactory != null && !fallbackTried) {
+            fallbackTried = true;
+            try {
+                fallback = fallbackFactory.create();
+            } catch (PlatformException e) {
+                Log.w("cannot use battery system services as fallback: " + e.getMessage(), e);
+            }
+        }
+        if (fallback != null) {
+            final DeviceStatusSampler.BatteryReading reading = fallback.read();
+            if (reading != null) {
+                fallbackActive = true;
+                Log.i(reason + "; reading battery level and temperature from system services");
+                return reading;
+            }
+        }
+        warn(reason, cause);
+        return null;
     }
 
     private static Method stickyLookup(Class<?> type, String name) {

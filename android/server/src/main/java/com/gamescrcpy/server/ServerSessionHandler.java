@@ -74,6 +74,7 @@ import com.gamescrcpy.server.uhid.UhidManager;
 import com.gamescrcpy.server.video.VideoController;
 import com.gamescrcpy.server.wrappers.Apps;
 import com.gamescrcpy.server.wrappers.BatteryBroadcast;
+import com.gamescrcpy.server.wrappers.BatteryProperties;
 import com.gamescrcpy.server.wrappers.Clipboard;
 import com.gamescrcpy.server.wrappers.DisplayPower;
 import com.gamescrcpy.server.wrappers.RotationLock;
@@ -692,12 +693,20 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
 
     private DeviceStatusSampler.Battery batteryBroadcast() {
         try {
-            return BatteryBroadcast.create();
+            return BatteryBroadcast.create(BatteryProperties::create);
         } catch (PlatformException e) {
-            missing.add(NoticeTopic.PART_BATTERY, ErrorCode.CHANNEL_UNAVAILABLE,
-                    "the battery level and temperature cannot be read, so the "
-                            + "phone status shows them as unknown: " + e.getMessage(), e);
-            return null;
+            try {
+                final DeviceStatusSampler.Battery fallback = BatteryProperties.create();
+                Log.i("cannot read the battery broadcast (" + e.getMessage()
+                        + "); reading battery level and temperature from system services");
+                return fallback;
+            } catch (PlatformException fallbackFailure) {
+                e.addSuppressed(fallbackFailure);
+                missing.add(NoticeTopic.PART_BATTERY, ErrorCode.CHANNEL_UNAVAILABLE,
+                        "the battery level and temperature cannot be read, so the "
+                                + "phone status shows them as unknown: " + e.getMessage(), e);
+                return null;
+            }
         }
     }
 
