@@ -67,6 +67,8 @@ public:
     [[nodiscard]] bool handleEscape();
     void setMini(bool on);
     void showAtActualSize();
+    QSize applyWindowSize(const QSize& targetPixels, bool isAppDisplay);
+    void syncWindowSize();
     void pinSize();
     [[nodiscard]] bool mini() const noexcept { return m_mini; }
     void setEditor(ProfileEditor* editor);
@@ -142,6 +144,8 @@ public:
     void closeForQuit();
     void setTypingFollowsPhone(bool on);
     void setFollowWindowSize(bool on);
+    [[nodiscard]] bool followWindowSize() const noexcept { return m_followWindow; }
+    [[nodiscard]] QSize screenWorkAreaPixels() const;
     void setCompanionQr(const QVariantMap& qr);
     void setExtensionNotice(const QString& notice);
     [[nodiscard]] const protocol::KeyHintLayout& phoneHints() const noexcept { return m_phoneHints; }
@@ -191,6 +195,7 @@ private:
     void titleRested();
     void fitToPicture();
     void applyActualSize();
+    void applyTargetWindowSize(const QSize& pixels);
     [[nodiscard]] QSize actualPixelWindowSize() const;
     [[nodiscard]] QRect miniGeometry() const;
     void layoutContent();
@@ -240,6 +245,7 @@ private:
     QTimer m_titleRest;
     bool m_restoreMaximized = false;
     bool m_actualSizePending = false;
+    QSize m_pendingWindowSize;
     QRect m_normalGeometry;
     QRect m_lastProposal;
     bool m_mini = false;

@@ -1,0 +1,76 @@
+name: Build Windows Portable
+
+on:
+  push:
+    branches: ["build/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portable:
+    name: Windows Portable (MSVC, Qt 6.12, LTO)
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: "6.12.1"
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtshadertools qttasktree
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@8e4ea786f8a4f9dc578516738a137dec80a0362c
+          cache: true
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - name: Build Android APKs for packaging
+        working-directory: android
+        run: .\gradlew.bat :server:assembleRelease :companion:assembleDebug --console=plain
+
+      - name: MSVC developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure and build msvc-release
+        shell: pwsh
+        run: |
+          $env:GS_QT_DIR = $env:QT_ROOT_DIR
+          cmake --preset msvc-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --build --preset msvc-release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: QML lint (zero warnings)
+        shell: pwsh
+        run: |
+          $out = cmake --build --preset msvc-release --target all_qmllint 2>&1
+          $out
+          if ($LASTEXITCODE -ne 0 -or ($out | Select-String -Pattern '^(Warning|Error):')) { exit 1 }
+
+      - name: Package portable zip
+        shell: pwsh
+        run: .\tools\package.ps1 -NoSetup
+
+      - name: Upload portable zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: GameScrcpy-windows-portable
+          path: dist/GameScrcpy-*-portable.zip
+          if-no-files-found: error
+          retention-days: 14

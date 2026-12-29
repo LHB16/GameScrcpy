@@ -316,6 +316,34 @@ QtObject {
         return serial
     }
 
+    function windowSizeState(serial) {
+        return ({
+            width: 1280,
+            height: 720,
+            windowWidth: 1280,
+            windowHeight: 720,
+            screenWidth: 1920,
+            screenHeight: 1080,
+            followWindow: false,
+            independent: true,
+            enabled: true
+        })
+    }
+
+    function setWindowSize(serial, width, height) {
+        calls = calls.concat([{ call: "setWindowSize", serial: serial, width: width, height: height }])
+        return true
+    }
+
+    function matchScreenSize(serial) {
+        calls = calls.concat([{ call: "matchScreenSize", serial: serial }])
+        return true
+    }
+
+    function setFollowWindowSize(serial, on) {
+        calls = calls.concat([{ call: "setFollowWindowSize", serial: serial, on: on }])
+    }
+
     function notifyMain(title, text) {
         calls = calls.concat([{ call: "notifyMain", title: title, text: text }])
     }

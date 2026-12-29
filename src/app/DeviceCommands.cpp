@@ -626,8 +626,8 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .run = [request](const DeviceFacts& facts) { request(QStringLiteral("device.appsHere"), facts.serial); }});
     add(table, host,
         {.id = "device.desktop",
-         .title = GS_TRANSLATE_NOOP("Commands", "Desktop on an independent display"),
-         .keywords = GS_TRANSLATE_NOOP("Commands", "desktop home launcher independent display new screen"),
+         .title = GS_TRANSLATE_NOOP("Commands", "Open on PC"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "desktop home launcher independent display new screen pc"),
          .icon = "monitor-smartphone",
          .enabled = [](const DeviceFacts& facts) { return facts.independent; },
          .run = [request](const DeviceFacts& facts) { request(QStringLiteral("device.desktop"), facts.serial); }});

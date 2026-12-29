@@ -1,5 +1,6 @@
 #include "MirrorWindow.h"
 
+#include "AppDisplay.h"
 #include "CompanionInput.h"
 #include "CompanionLink.h"
 #include "DiagnosticsOverlay.h"
@@ -399,6 +400,30 @@ void MirrorWindow::setTypingFollowsPhone(bool on)
 void MirrorWindow::setFollowWindowSize(bool on)
 {
     m_followWindow = on;
+}
+
+void MirrorWindow::syncWindowSize()
+{
+    if (!m_followWindow || !isVisible() || m_mini || windowStates().testFlag(Qt::WindowMinimized) || m_logicShown) {
+        return;
+    }
+    const QSize pixels = windowPixels();
+    if (pixels.isEmpty()) {
+        return;
+    }
+    m_sentWindowPixels = pixels;
+    emit windowSizeFinished(pixels);
+}
+
+QSize MirrorWindow::screenWorkAreaPixels() const
+{
+    const QScreen* on = screen();
+    if (on == nullptr) {
+        return {};
+    }
+    const qreal ratio = devicePixelRatio() > 0 ? devicePixelRatio() : 1;
+    const QSize available = on->availableGeometry().size();
+    return {std::max(1, qRound(available.width() * ratio)), std::max(1, qRound(available.height() * ratio))};
 }
 
 QSize MirrorWindow::windowPixels() const
@@ -1654,7 +1679,11 @@ void MirrorWindow::followWindowState()
     fitToPicture();
     if (m_actualSizePending && plain(states)) {
         m_actualSizePending = false;
+        m_pendingWindowSize = QSize();
         applyActualSize();
+    } else if (m_pendingWindowSize.isValid() && plain(states)) {
+        const QSize pending = std::exchange(m_pendingWindowSize, QSize());
+        applyTargetWindowSize(pending);
     }
     if (m_followWindow && !m_sizing) {
         windowSizeSettled();
@@ -1710,6 +1739,7 @@ void MirrorWindow::showAtActualSize()
     }
     if (!plain(windowStates())) {
         m_actualSizePending = true;
+        m_pendingWindowSize = QSize();
         m_normalGeometry = QRect();
         m_restoreMaximized = false;
         setFullScreen(false);
@@ -1717,6 +1747,57 @@ void MirrorWindow::showAtActualSize()
         return;
     }
     applyActualSize();
+}
+
+QSize MirrorWindow::applyWindowSize(const QSize& targetPixels, bool isAppDisplay)
+{
+    if (m_mini || m_editor != nullptr || targetPixels.isEmpty()) {
+        return {};
+    }
+    QSize pixels;
+    if (isAppDisplay) {
+        const AppDisplaySize aligned = windowDisplaySize(targetPixels.width(), targetPixels.height());
+        pixels = QSize(aligned.width, aligned.height);
+    } else {
+        pixels = targetPixels.boundedTo(QSize(8192, 8192)).expandedTo(QSize(320, 320));
+    }
+    if (pixels.isEmpty()) {
+        return {};
+    }
+    if (!plain(windowStates())) {
+        m_actualSizePending = false;
+        m_pendingWindowSize = pixels;
+        m_normalGeometry = QRect();
+        m_restoreMaximized = false;
+        setFullScreen(false);
+        showNormal();
+        return pixels;
+    }
+    applyTargetWindowSize(pixels);
+    return pixels;
+}
+
+void MirrorWindow::applyTargetWindowSize(const QSize& pixels)
+{
+    const QScreen* on = screen();
+    if (on == nullptr || pixels.isEmpty()) {
+        return;
+    }
+    const QMargins frame = frameMargins();
+    const QMargins strips(frame.left() + reservedLeft(), frame.top() + reservedTop(), frame.right() + reservedRight(),
+                          frame.bottom() + reservedBottom());
+    const QSize window = pictureWindowSize(pixels, devicePixelRatio(), strips, on->availableGeometry().size());
+    if (window.isEmpty()) {
+        return;
+    }
+    const QSize target = window.shrunkBy(frame);
+    m_sizeOwner = advance(m_sizeOwner, SizingEvent::Pin);
+    const bool wasSizing = std::exchange(m_sizing, true);
+    resize(target);
+    m_sizing = wasSizing;
+    if (m_followWindow) {
+        m_sentWindowPixels = windowPixels();
+    }
 }
 
 void MirrorWindow::pinSize()

@@ -574,6 +574,16 @@ Card {
             }
 
             Button {
+                objectName: "deviceOpenOnPc"
+                visible: desktopCommand.enabled && !card.row
+                small: actions.labels
+                tiny: !actions.labels
+                iconName: "monitor"
+                text: qsTr("Open on PC")
+                onClicked: desktopCommand.trigger()
+            }
+
+            Button {
                 objectName: "deviceShowWindow"
                 visible: showCommand.enabled
                 small: actions.labels

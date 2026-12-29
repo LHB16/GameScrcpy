@@ -87,6 +87,9 @@ Item {
         function test_R10_theCardOffersAppsAndFilesWithoutMirroring() {
             verify(shownChild(test.card, "deviceAppsQuick") !== null)
             verify(shownChild(test.card, "deviceFilesQuick") !== null)
+            const openOnPc = shownChild(test.card, "deviceOpenOnPc")
+            verify(openOnPc !== null)
+            compare(openOnPc.text, "Open on PC")
         }
 
         function test_R12_theMenusAreBuiltOnlyWhenTheyAreOpened() {

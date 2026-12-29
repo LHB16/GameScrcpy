@@ -40,10 +40,13 @@ Item {
     readonly property bool toolbarPopupOpen: floatingToolbar.menuOpen || capsuleMenu.visible
     readonly property bool popupOpen: toolbarPopupOpen || pictureMenu.menuOpen || startPanel.visible || aiCorner.open
                                       || scriptPrompt.visible || floatingToolbar.holdsFocus
+                                      || titleBarItem.sizePopupOpen
     property bool closeChosen: false
     readonly property real captionsWidth: fullScreen ? 0 : titleBarItem.captionsWidth
-    readonly property real titleStatusWidth: titleBarItem.menuButton.visible
-                                             ? titleBarItem.menuButton.width + Theme.space.sm + Theme.space.xxs : 0
+    readonly property real titleStatusWidth: (titleBarItem.menuButton.visible
+                                              ? titleBarItem.menuButton.width + Theme.space.sm + Theme.space.xxs : 0)
+                                             + (titleBarItem.sizeButton.visible
+                                                ? titleBarItem.sizeButton.width + Theme.space.xs : 0)
     readonly property int pinnedBarHeight: titleBarItem.titleHeight
     readonly property real capsuleRoom: overlay.width * Theme.size.capsuleShare
     readonly property real capsuleDrop: (Theme.size.capsule - Theme.size.capsuleButton) / 2 + Theme.size.capsuleDrop
@@ -159,6 +162,10 @@ Item {
             for (const each of [keymapMenu, rotateMenu, turnMenu, captureTurnMenu, volumePanel, moreMenu, tasksMenu,
                                 panelsMenu, widgetLibrary, toolbarPanel, capsuleMenu])
                 each.close()
+            return true
+        }
+        if (titleBarItem.sizePopupOpen) {
+            titleBarItem.closePopups()
             return true
         }
         if (pictureMenu.menuOpen) {
@@ -750,6 +757,7 @@ Item {
             chromeAttached = chrome.attach()
             if (chromeAttached) {
                 chrome.setHitTestVisible(floatingToolbar, true)
+                chrome.setHitTestVisible(titleBarItem.sizeButton, true)
                 chrome.setHitTestVisible(titleBarItem.menuButton, true)
             }
         }
@@ -1275,6 +1283,7 @@ Item {
                                                                              || overlay.titleFixed)))
         fullScreen: overlay.fullScreen
         menuShown: !overlay.editing && !overlay.captureCard
+        sizeShown: !overlay.editing && !overlay.mini && !overlay.fullScreen
         iconName: overlay.captureCard ? "monplay" : "phone"
         name: {
             const title = overlay.Window.window !== null ? overlay.Window.window.title : ""

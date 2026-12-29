@@ -225,5 +225,22 @@ Item {
             verify(!menu.visible)
             AppCatalog.apps = []
         }
+
+        function test_openActionsSayOpenOnPhoneAndOpenOnPc() {
+            AppCatalog.independentDisplays = true
+            const desktop = findChild(test.page, "launchDesktop")
+            verify(desktop !== null)
+            compare(desktop.text, "Open on PC")
+
+            const menu = findChild(test.page, "appMenu")
+            verify(menu !== null)
+            const phoneItem = findChild(menu, "appMenuLaunch")
+            verify(phoneItem !== null)
+            compare(phoneItem.text, "Open on phone")
+
+            const pcItem = findChild(menu, "appMenuIndependent")
+            verify(pcItem !== null)
+            compare(pcItem.text, "Open on PC")
+        }
     }
 }

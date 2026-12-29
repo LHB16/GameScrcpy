@@ -1321,9 +1321,15 @@ void SessionController::start(session::TransportChoice transport, const settings
     if (showsAppDisplay()) {
         video.source = protocol::VideoSource::VirtualDisplay;
         const QSize screen = primaryScreenPixels();
-        const AppDisplayPlan display =
+        AppDisplayPlan display =
             independentDisplayPlan(settings.independentDisplay, m_appDisplayPhone.width(), m_appDisplayPhone.height(),
                                    screen.width(), screen.height());
+        if (!display.ok() && display.problem == AppDisplayProblem::PhoneSizeUnknown) {
+            qInfo("%s: phone size is not known yet, letting the phone size the independent display itself",
+                  qUtf8Printable(m_serial));
+            display.size = independentDisplaySize(settings.independentDisplay, 0, 0, screen.width(), screen.height());
+            display.problem = AppDisplayProblem::None;
+        }
         if (!display.ok()) {
             m_phase = session::SessionPhase::Failed;
             session::SessionFailure failure;

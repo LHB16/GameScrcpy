@@ -317,6 +317,10 @@ public:
     void launchApp(const QString& serial, const QString& package, const QString& label, bool independent,
                    const QString& target = {});
     Q_INVOKABLE void openDesktop(const QString& serial);
+    [[nodiscard]] Q_INVOKABLE QVariantMap windowSizeState(const QString& serial) const;
+    Q_INVOKABLE bool setWindowSize(const QString& serial, int width, int height);
+    Q_INVOKABLE bool matchScreenSize(const QString& serial);
+    Q_INVOKABLE void setFollowWindowSize(const QString& serial, bool on);
     [[nodiscard]] Q_INVOKABLE QString hostOf(const QString& serial) const;
     Q_INVOKABLE void pushFiles(const QStringList& serials, const QStringList& localPaths,
                                const QString& remoteDir = QStringLiteral("/sdcard/Download"));

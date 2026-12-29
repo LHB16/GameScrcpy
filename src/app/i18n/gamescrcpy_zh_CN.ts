@@ -2056,6 +2056,10 @@
         <translation>搜索应用</translation>
     </message>
     <message>
+        <source>Open on PC</source>
+        <translation>在电脑上打开</translation>
+    </message>
+    <message>
         <source>Desktop on an independent display</source>
         <translation>在独立显示器上打开桌面</translation>
     </message>
@@ -2088,12 +2092,8 @@
         <translation>此处没有应用。</translation>
     </message>
     <message>
-        <source>Open</source>
-        <translation>打开</translation>
-    </message>
-    <message>
-        <source>Open on an independent display</source>
-        <translation>在独立显示器上打开</translation>
+        <source>Open on phone</source>
+        <translation>在手机上打开</translation>
     </message>
     <message>
         <source>App info</source>
@@ -9869,12 +9869,12 @@
         <translation>应用 启动 打开 独立显示器</translation>
     </message>
     <message>
-        <source>Desktop on an independent display</source>
-        <translation>在独立显示器上打开桌面</translation>
+        <source>Open on PC</source>
+        <translation>在电脑上打开</translation>
     </message>
     <message>
-        <source>desktop home launcher independent display new screen</source>
-        <translation>桌面 主屏幕 启动器 独立显示器 新屏幕</translation>
+        <source>desktop home launcher independent display new screen pc</source>
+        <translation>桌面 主屏幕 启动器 独立显示器 新屏幕 电脑 pc</translation>
     </message>
     <message>
         <source>Files</source>
@@ -10496,6 +10496,10 @@
     <message>
         <source>How to install the driver</source>
         <translation>如何安装驱动</translation>
+    </message>
+    <message>
+        <source>Open on PC</source>
+        <translation>在电脑上打开</translation>
     </message>
     <message>
         <source>Apps</source>
@@ -18137,6 +18141,38 @@
     <message>
         <source>Close</source>
         <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>尺寸</translation>
+    </message>
+    <message>
+        <source>Window size</source>
+        <translation>窗口尺寸</translation>
+    </message>
+    <message>
+        <source>%1×%2</source>
+        <translation>%1×%2</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>应用</translation>
+    </message>
+    <message>
+        <source>Swap</source>
+        <translation>横竖切换</translation>
+    </message>
+    <message>
+        <source>Match screen</source>
+        <translation>匹配屏幕</translation>
+    </message>
+    <message>
+        <source>1:1</source>
+        <translation>1:1</translation>
+    </message>
+    <message>
+        <source>Follow the window</source>
+        <translation>跟随窗口</translation>
     </message>
 </context>
 <context>
@@ -33784,6 +33820,10 @@
     <message>
         <source>%1 could not open on an independent display: %2</source>
         <translation>%1 无法在独立显示器上打开：%2</translation>
+    </message>
+    <message>
+        <source>Open on PC</source>
+        <translation>在电脑上打开</translation>
     </message>
     <message>
         <source>Only files on this computer can be sent to the phone</source>

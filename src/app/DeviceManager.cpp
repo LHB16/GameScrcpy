@@ -1270,8 +1270,8 @@ DeviceFacts DeviceManager::factsOf(const Row& row) const
     facts.apps = row.host.isEmpty() && hasCapability(row, protocol::Welcome::kApps) && row.demo == nullptr;
     facts.files = filesOnline(row);
     facts.adbConsole = filesOnline(row);
-    facts.independent = row.host.isEmpty() && row.demo == nullptr &&
-                        hasCapability(row, protocol::Welcome::kIndependentDisplay);
+    facts.independent = row.host.isEmpty() && row.demo == nullptr && row.capture == nullptr &&
+                        (serving(row) ? hasCapability(row, protocol::Welcome::kIndependentDisplay) : canServe(row));
     facts.noPicture = noPictureOf(row);
     facts.recording = m_recordings != nullptr && m_recordings->running(row.serial);
     facts.systemPanel = panelReachOf(row) == PanelReach::Ready;
@@ -1283,7 +1283,6 @@ DeviceFacts DeviceManager::factsOf(const Row& row) const
     }
     if (!row.host.isEmpty()) {
         facts.audio = false;
-        facts.screenControl = false;
         facts.rotationControl = false;
         facts.wireless = false;
     }
@@ -1426,6 +1425,89 @@ void DeviceManager::showAtActualSize(const QString& serial)
     const int index = indexOf(serial);
     if (index >= 0 && m_rows[static_cast<std::size_t>(index)].mirror != nullptr) {
         m_rows[static_cast<std::size_t>(index)].mirror->showAtActualSize();
+    }
+}
+
+QVariantMap DeviceManager::windowSizeState(const QString& serial) const
+{
+    QVariantMap state;
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return state;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    MirrorWindow* mirror = row.mirror;
+    if (mirror == nullptr) {
+        return state;
+    }
+    const bool independent = row.controller != nullptr && row.controller->showsAppDisplay();
+    const QSize picture = mirror->pictureSize();
+    const QSize window = mirror->windowPixels();
+    const QSize current = !picture.isEmpty() ? picture : window;
+    const QSize screen = mirror->screenWorkAreaPixels();
+    state.insert(QStringLiteral("width"), current.width());
+    state.insert(QStringLiteral("height"), current.height());
+    state.insert(QStringLiteral("windowWidth"), window.width());
+    state.insert(QStringLiteral("windowHeight"), window.height());
+    state.insert(QStringLiteral("screenWidth"), screen.width());
+    state.insert(QStringLiteral("screenHeight"), screen.height());
+    state.insert(QStringLiteral("followWindow"), mirror->followWindowSize());
+    state.insert(QStringLiteral("independent"), independent);
+    state.insert(QStringLiteral("enabled"), !mirror->mini() && !mirror->editing());
+    return state;
+}
+
+bool DeviceManager::setWindowSize(const QString& serial, int width, int height)
+{
+    if (width <= 0 || height <= 0) {
+        return false;
+    }
+    showFromGrid(serial, true);
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return false;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.mirror == nullptr) {
+        return false;
+    }
+    const bool independent = row.controller != nullptr && row.controller->showsAppDisplay();
+    const QSize applied = row.mirror->applyWindowSize(QSize(width, height), independent);
+    if (applied.isEmpty()) {
+        return false;
+    }
+    if (independent) {
+        static_cast<void>(row.controller->resizeAppDisplay(applied));
+    }
+    return true;
+}
+
+bool DeviceManager::matchScreenSize(const QString& serial)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || m_rows[static_cast<std::size_t>(index)].mirror == nullptr) {
+        return false;
+    }
+    const QSize workArea = m_rows[static_cast<std::size_t>(index)].mirror->screenWorkAreaPixels();
+    if (workArea.isEmpty()) {
+        return false;
+    }
+    return setWindowSize(serial, workArea.width(), workArea.height());
+}
+
+void DeviceManager::setFollowWindowSize(const QString& serial, bool on)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.mirror == nullptr) {
+        return;
+    }
+    row.mirror->setFollowWindowSize(on);
+    if (on && row.controller != nullptr && row.controller->showsAppDisplay()) {
+        row.mirror->syncWindowSize();
     }
 }
 
@@ -11730,7 +11812,7 @@ AppAvailability DeviceManager::appAvailability(const QString& serial) const
     availability.connected = true;
     availability.apps = (capabilities & protocol::Welcome::kApps) != 0;
     availability.bulk = row.controller->bulkReady();
-    availability.independent = (capabilities & protocol::Welcome::kIndependentDisplay) != 0 && !row.headless;
+    availability.independent = (capabilities & protocol::Welcome::kIndependentDisplay) != 0;
     return availability;
 }
 
@@ -11832,8 +11914,7 @@ void DeviceManager::openDesktop(const QString& serial)
         return;
     }
     const Row& phone = m_rows[static_cast<std::size_t>(index)];
-    if (phone.controller == nullptr || !phone.host.isEmpty() || !serving(phone) ||
-        !hasCapability(phone, protocol::Welcome::kIndependentDisplay)) {
+    if (!phone.host.isEmpty()) {
         return;
     }
     const auto running = std::ranges::find_if(m_rows, [&serial](const Row& row) {
@@ -11843,6 +11924,11 @@ void DeviceManager::openDesktop(const QString& serial)
     if (running != m_rows.end()) {
         const QString key = running->serial;
         showWindow(key);
+        return;
+    }
+    const bool readyToOpen = serving(phone) ? hasCapability(phone, protocol::Welcome::kIndependentDisplay)
+                                            : (!active(phone.session().phase) && canServe(phone));
+    if (!readyToOpen) {
         return;
     }
     openAppDisplay(phone, {}, tr("Desktop"), true);
@@ -12015,16 +12101,6 @@ void DeviceManager::connectApps(const QString& serial, SessionController* contro
 void DeviceManager::openAppDisplay(const Row& phone, const QString& package, const QString& label, bool desktop)
 {
     const QSize natural = naturalScreenOf(phone.screen, phone.rotation);
-    if (natural.isEmpty()) {
-        if (MirrorWindow* mirror = mirrorOf(phone.serial); mirror != nullptr) {
-            mirror->showToast(tr("This phone's screen size is not known yet, so %1 cannot open on an independent "
-                                 "display; mirror the phone's screen once first.")
-                                  .arg(desktop ? tr("the desktop")
-                                               : (label.isEmpty() ? package : label)),
-                              QStringLiteral("triangle-alert"));
-        }
-        return;
-    }
     Row row;
     row.rowId = ++m_lastRowId;
     row.serial = appDisplaySerialOf(phone.serial, ++m_appDisplays);
@@ -12147,12 +12223,13 @@ void DeviceManager::endAppDisplay(const QString& key, const QString& reason)
     }
     Row& row = m_rows[static_cast<std::size_t>(index)];
     const int host = indexOf(row.host);
+    const QString message = reason.isEmpty()
+                                ? tr("%1 could not open on an independent display").arg(row.appLabel)
+                                : tr("%1 could not open on an independent display: %2").arg(row.appLabel, reason);
     if (host >= 0 && m_rows[static_cast<std::size_t>(host)].mirror != nullptr) {
-        MirrorWindow* mirror = m_rows[static_cast<std::size_t>(host)].mirror;
-        mirror->showToast(reason.isEmpty()
-                              ? tr("%1 could not open on an independent display").arg(row.appLabel)
-                              : tr("%1 could not open on an independent display: %2").arg(row.appLabel, reason),
-                          QStringLiteral("triangle-alert"));
+        m_rows[static_cast<std::size_t>(host)].mirror->showToast(message, QStringLiteral("triangle-alert"));
+    } else {
+        notifyMain(tr("Open on PC"), message);
     }
     if (row.controller != nullptr && active(row.session().phase)) {
         row.controller->stop();

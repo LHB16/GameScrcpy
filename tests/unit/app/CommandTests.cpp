@@ -407,6 +407,11 @@ TEST_CASE("toggles report their state and name what they will do")
     CHECK(commands.isEnabled(QStringLiteral("device.power"), QStringLiteral("B")));
     CHECK(commands.trigger(QStringLiteral("device.power"), QStringLiteral("B")));
     CHECK(host.calls == QStringList{QStringLiteral("key B 26")});
+
+    CHECK(commands.title(QStringLiteral("device.desktop"), QStringLiteral("B")) == QStringLiteral("Open on PC"));
+    CHECK_FALSE(commands.isEnabled(QStringLiteral("device.desktop"), QStringLiteral("B")));
+    host.list.front().independent = true;
+    CHECK(commands.isEnabled(QStringLiteral("device.desktop"), QStringLiteral("B")));
 }
 
 TEST_CASE("the toolbar command belongs to the mirror window, has no key until the user gives it one, and acts on its device")

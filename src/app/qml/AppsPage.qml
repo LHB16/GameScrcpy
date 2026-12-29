@@ -281,7 +281,8 @@ Item {
         visible: !AppCatalog.selecting
         small: true
         iconName: "monitor"
-        text: qsTr("Desktop on an independent display")
+        text: qsTr("Open on PC")
+        Accessible.description: qsTr("Desktop on an independent display")
         enabled: AppCatalog.independentDisplays
         onClicked: AppCatalog.openDesktop()
     }
@@ -465,7 +466,7 @@ Item {
         MenuItem {
             objectName: "appMenuLaunch"
             iconName: "play"
-            text: qsTr("Open")
+            text: qsTr("Open on phone")
             enabled: page.canLaunch
             onTriggered: page.launch(false)
         }
@@ -473,7 +474,7 @@ Item {
             objectName: "appMenuIndependent"
             visible: AppCatalog.independentDisplays
             iconName: "monitor"
-            text: qsTr("Open on an independent display")
+            text: qsTr("Open on PC")
             enabled: page.canLaunch
             onTriggered: page.launch(true)
         }
