@@ -160,6 +160,7 @@ class DeviceManager : public QAbstractListModel
     Q_OBJECT
     QML_ELEMENT
     QML_SINGLETON
+    Q_MOC_INCLUDE("PhoneTelemetry.h")
     Q_MOC_INCLUDE("ProfileEditSession.h")
     Q_MOC_INCLUDE("RecordingList.h")
     Q_PROPERTY(bool startsInTray READ startsInTray CONSTANT FINAL)
@@ -369,7 +370,7 @@ public:
     Q_INVOKABLE void showAssistant(const QString& serial);
     Q_INVOKABLE void showAdbConsole(const QString& serial);
     Q_INVOKABLE void showDeviceStats(const QString& serial);
-    Q_INVOKABLE PhoneTelemetry* setDeviceStatsDrawerOpen(const QString& serial, bool open);
+    Q_INVOKABLE gs::app::PhoneTelemetry* setDeviceStatsDrawerOpen(const QString& serial, bool open);
     Q_INVOKABLE bool saveEditingAs(const QString& serial, const QString& name);
     Q_INVOKABLE bool restoreEditing(const QString& serial);
     Q_INVOKABLE bool restoreProfile(const QString& id);
