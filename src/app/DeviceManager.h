@@ -369,6 +369,7 @@ public:
     Q_INVOKABLE void showAssistant(const QString& serial);
     Q_INVOKABLE void showAdbConsole(const QString& serial);
     Q_INVOKABLE void showDeviceStats(const QString& serial);
+    Q_INVOKABLE PhoneTelemetry* setDeviceStatsDrawerOpen(const QString& serial, bool open);
     Q_INVOKABLE bool saveEditingAs(const QString& serial, const QString& name);
     Q_INVOKABLE bool restoreEditing(const QString& serial);
     Q_INVOKABLE bool restoreProfile(const QString& id);
@@ -688,6 +689,7 @@ private:
         std::optional<protocol::CursorState> loggedCursor;
         bool unsavedPhoneStatus = false;
         QString phoneStatusText;
+        bool statsDrawerOpen = false;
         std::optional<protocol::DeviceTelemetry> latestTelemetry;
         QPointer<PhoneTelemetry> telemetryModel;
         PhoneInputBox inputBox;
@@ -891,6 +893,9 @@ private:
     void phoneTelemetryArrived(const QString& serial, const protocol::DeviceTelemetry& telemetry);
     struct Measures;
     void pushTelemetrySample(Row& row, const Measures* measures);
+    [[nodiscard]] bool telemetryWanted(const Row& row) const;
+    PhoneTelemetry* ensureTelemetry(Row& row);
+    void syncTelemetryLifecycle(Row& row);
     [[nodiscard]] CompanionLink::Listener companionListener(const QString& serial, quint64 ticket);
     void startCompanionLink(Row& row, quint64 ticket, std::unique_ptr<CompanionLink> link);
     void syncCompanionLan(Row& row);

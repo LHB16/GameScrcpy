@@ -39,7 +39,7 @@ Item {
     readonly property bool cameraGlow: AppSettings.values["display.cameraGlow"]
     readonly property bool toolbarPopupOpen: floatingToolbar.menuOpen || capsuleMenu.visible
     readonly property bool popupOpen: toolbarPopupOpen || pictureMenu.menuOpen || startPanel.visible || aiCorner.open
-                                      || scriptPrompt.visible || floatingToolbar.holdsFocus
+                                      || statsDrawer.visible || scriptPrompt.visible || floatingToolbar.holdsFocus
                                       || titleBarItem.sizePopupOpen
     property bool closeChosen: false
     readonly property real captionsWidth: fullScreen ? 0 : titleBarItem.captionsWidth
@@ -69,6 +69,8 @@ Item {
     property var latencyTest: ({})
     property var phoneStatus: ({})
     readonly property bool phoneStatusOn: phoneStatus.on === true
+    property bool statsDrawerOpen: false
+    property PhoneTelemetry statsTelemetry: null
     property var recording: ({})
     readonly property bool recordingOn: recording.on === true
     property real recordingNow: 0
@@ -172,6 +174,10 @@ Item {
             pictureMenu.close()
             return true
         }
+        if (statsDrawer.visible) {
+            overlay.setStatsDrawerOpen(false)
+            return true
+        }
         if (aiCorner.open) {
             aiCorner.open = false
             return true
@@ -193,6 +199,26 @@ Item {
             return true
         }
         return false
+    }
+
+    function setStatsDrawerOpen(open: bool) {
+        if (open) {
+            overlay.statsTelemetry = DeviceManager.setDeviceStatsDrawerOpen(overlay.serial, true)
+            overlay.statsDrawerOpen = overlay.statsTelemetry !== null
+            return
+        }
+        overlay.statsDrawerOpen = false
+        overlay.statsTelemetry = null
+        DeviceManager.setDeviceStatsDrawerOpen(overlay.serial, false)
+    }
+
+    function toggleStatsDrawer() {
+        overlay.setStatsDrawerOpen(!overlay.statsDrawerOpen)
+    }
+
+    Component.onDestruction: {
+        if (overlay.statsDrawerOpen)
+            overlay.setStatsDrawerOpen(false)
     }
 
     function importForStart(game: string, files: var, chosen: string) {
@@ -1211,10 +1237,15 @@ Item {
         implicitWidth: phoneStatusText.implicitWidth + 2 * Theme.space.sm
         implicitHeight: Theme.size.pill
         radius: height / 2
-        color: Theme.glass.thick
+        color: overlay.statsDrawerOpen ? Theme.glass.onPicture
+               : phoneStatusMouse.containsMouse ? Theme.glass.onPicture
+               : Theme.glass.thick
+        border.width: overlay.statsDrawerOpen || phoneStatusMouse.containsMouse ? Theme.size.stroke : 0
+        border.color: Theme.glass.onPictureEdge
 
-        Accessible.role: Accessible.StaticText
+        Accessible.role: Accessible.Button
         Accessible.name: phoneStatusLine.text
+        Accessible.onPressAction: overlay.toggleStatsDrawer()
 
         Text {
             id: phoneStatusText
@@ -1223,8 +1254,37 @@ Item {
             anchors.centerIn: parent
             textFormat: Text.PlainText
             text: phoneStatusLine.text
-            color: Theme.colors.textPrimary
+            color: overlay.statsDrawerOpen || phoneStatusMouse.containsMouse
+                   ? Theme.glass.onPictureText : Theme.colors.textPrimary
             font: Theme.type.capMedium.figures
+        }
+
+        MouseArea {
+            id: phoneStatusMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: overlay.toggleStatsDrawer()
+        }
+    }
+
+    DeviceStatsDrawer {
+        id: statsDrawer
+
+        open: overlay.statsDrawerOpen && !overlay.mini && !overlay.editing && !overlay.noPicture
+        telemetry: overlay.statsTelemetry
+        x: Math.round(overlay.pictureRect.x + overlay.pictureRect.width - width - Theme.space.sm)
+        y: Math.round(phoneStatusLine.visible ? phoneStatusLine.y + phoneStatusLine.height + Theme.space.xs
+                                              : overlay.pictureRect.y + Theme.space.sm)
+        width: Math.min(Theme.size.statsDrawerWidth,
+                        Math.max(Theme.size.statsDrawerMinWidth, overlay.pictureRect.width - 2 * Theme.space.sm))
+        maxHeight: Math.max(Theme.size.statsDrawerMinHeight,
+                            overlay.pictureRect.y + overlay.pictureRect.height - y - Theme.space.sm)
+        onCloseRequested: overlay.setStatsDrawerOpen(false)
+        onPopOutRequested: {
+            DeviceManager.showDeviceStats(overlay.serial)
+            overlay.setStatsDrawerOpen(false)
         }
     }
 
@@ -2131,8 +2191,10 @@ Item {
                 MenuItem {
                     objectName: "deviceStatsItem"
                     iconName: "activity"
-                    text: qsTr("Device stats…")
-                    onTriggered: DeviceManager.showDeviceStats(overlay.serial)
+                    choice: true
+                    chosen: overlay.statsDrawerOpen
+                    text: qsTr("Device stats")
+                    onTriggered: overlay.toggleStatsDrawer()
                 }
                 MenuItem {
                     objectName: "tasksInMore"

@@ -2,6 +2,10 @@
 
 #include <doctest/doctest.h>
 
+#include <QFile>
+#include <QStringList>
+#include <QTemporaryDir>
+
 #include <algorithm>
 #include <cmath>
 
@@ -112,10 +116,54 @@ TEST_CASE("PhoneTelemetry formats units and alert tones")
     CHECK_EQ(PhoneTelemetry::formatBytesPerSec(4096.0), QStringLiteral("4 KB/s"));
     CHECK_EQ(PhoneTelemetry::formatBytesPerSec(2.0 * 1024.0 * 1024.0), QStringLiteral("2.0 MB/s"));
     CHECK_EQ(PhoneTelemetry::formatPowerWatts(-2'500'000, 4000), QStringLiteral("10.0 W"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(0), QStringLiteral("0.0"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(-1'234'500), QStringLiteral("1234.5"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(DeviceTelemetry::kUnknownCurrent), QStringLiteral("—"));
     CHECK_EQ(PhoneTelemetry::batteryTone(10, false), QStringLiteral("danger"));
     CHECK_EQ(PhoneTelemetry::batteryTone(10, true), QStringLiteral("normal"));
     CHECK_EQ(PhoneTelemetry::batteryTone(20, false), QStringLiteral("warning"));
     CHECK_EQ(PhoneTelemetry::tempTone(410, std::nullopt, std::nullopt, std::nullopt), QStringLiteral("warning"));
     CHECK_EQ(PhoneTelemetry::tempTone(std::nullopt, 880, std::nullopt, std::nullopt), QStringLiteral("danger"));
     CHECK_EQ(PhoneTelemetry::loadTone(92.0, 75.0, 90.0), QStringLiteral("danger"));
+}
+
+TEST_CASE("PhoneTelemetry records decimal battery current and streams CSV logs cleanly")
+{
+    QTemporaryDir temp;
+    REQUIRE(temp.isValid());
+
+    PhoneTelemetry model(QStringLiteral("ABC"), QStringLiteral("Xiaomi 17T Pro"), temp.path());
+    REQUIRE(model.startLogging());
+    CHECK(model.logging());
+    CHECK(model.logError().isEmpty());
+
+    TelemetryInput input = sampleInput(0);
+    input.foregroundApp = QStringLiteral("com.example,game");
+    input.device->batteryCurrentMicroA = -1'234'567;
+    input.device->batteryVoltageMv = 4000;
+    model.record(input);
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("1234.6 mA")));
+    CHECK_EQ(model.loggedSamples(), 1);
+
+    model.setPaused(true);
+    model.record(sampleInput(1));
+    CHECK_EQ(model.loggedSamples(), 1);
+
+    model.clearHistory();
+    CHECK(model.logging());
+    CHECK_EQ(model.loggedSamples(), 1);
+
+    model.stopLogging();
+    CHECK(!model.logging());
+    CHECK(!model.logFilePath().isEmpty());
+
+    QFile file(model.logFilePath());
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QString content = QString::fromUtf8(file.readAll());
+    const QStringList lines = content.split(u'\n', Qt::SkipEmptyParts);
+    REQUIRE_EQ(lines.size(), 2);
+    CHECK_EQ(lines.at(0).split(u',').size(), 32);
+    CHECK(lines.at(0).startsWith(QStringLiteral("timestamp_iso,elapsed_s,online,")));
+    CHECK(lines.at(1).contains(QStringLiteral("\"com.example,game\"")));
+    CHECK(lines.at(1).contains(QStringLiteral(",-1234.567,4000,-4.938,")));
 }

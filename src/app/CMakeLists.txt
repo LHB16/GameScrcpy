@@ -26,6 +26,7 @@ qt_add_qml_module(GameScrcpy
         qml/AccentSetting.qml
         qml/AdbConsoleWindow.qml
         qml/ActionWheelView.qml
+        qml/DeviceStatsDrawer.qml
         qml/DeviceStatsWindow.qml
         qml/AiCorner.qml
         qml/AiDisclosureDialog.qml

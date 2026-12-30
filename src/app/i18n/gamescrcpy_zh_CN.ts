@@ -17542,8 +17542,8 @@
 <context>
     <name>MirrorOverlay</name>
     <message>
-        <source>Device stats…</source>
-        <translation>设备统计…</translation>
+        <source>Device stats</source>
+        <translation>设备统计</translation>
     </message>
     <message>
         <source>Unpin the toolbar</source>
@@ -18570,6 +18570,141 @@
     </message>
 </context>
 <context>
+    <name>DeviceStatsDrawer</name>
+    <message>
+        <source>Device stats</source>
+        <translation>设备统计</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>已暂停</translation>
+    </message>
+    <message>
+        <source>Live</source>
+        <translation>实时</translation>
+    </message>
+    <message>
+        <source>REC %1</source>
+        <translation>记录 %1</translation>
+    </message>
+    <message>
+        <source>Open in window</source>
+        <translation>在独立窗口中打开</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>关闭</translation>
+    </message>
+    <message>
+        <source>Stop log</source>
+        <translation>停止记录</translation>
+    </message>
+    <message>
+        <source>Start log</source>
+        <translation>开始记录</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>继续</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Open log folder</source>
+        <translation>打开日志文件夹</translation>
+    </message>
+    <message>
+        <source>Stream FPS</source>
+        <translation>串流帧率</translation>
+    </message>
+    <message>
+        <source>fps</source>
+        <translation>fps</translation>
+    </message>
+    <message>
+        <source>Bitrate</source>
+        <translation>码率</translation>
+    </message>
+    <message>
+        <source>Mb/s</source>
+        <translation>Mb/s</translation>
+    </message>
+    <message>
+        <source>Latency</source>
+        <translation>延迟</translation>
+    </message>
+    <message>
+        <source>ms</source>
+        <translation>ms</translation>
+    </message>
+    <message>
+        <source>CPU load</source>
+        <translation>CPU 占用</translation>
+    </message>
+    <message>
+        <source>All cores</source>
+        <translation>全部核心</translation>
+    </message>
+    <message>
+        <source>CPU clock</source>
+        <translation>CPU 频率</translation>
+    </message>
+    <message>
+        <source>GHz</source>
+        <translation>GHz</translation>
+    </message>
+    <message>
+        <source>RAM</source>
+        <translation>内存</translation>
+    </message>
+    <message>
+        <source>Battery &amp; charge</source>
+        <translation>电池与充电</translation>
+    </message>
+    <message>
+        <source>Temperature</source>
+        <translation>温度</translation>
+    </message>
+    <message>
+        <source>Refresh rate</source>
+        <translation>刷新率</translation>
+    </message>
+    <message>
+        <source>Hz</source>
+        <translation>Hz</translation>
+    </message>
+    <message>
+        <source>Phone network</source>
+        <translation>手机网络</translation>
+    </message>
+    <message>
+        <source>KB/s</source>
+        <translation>KB/s</translation>
+    </message>
+    <message>
+        <source>Last 60 s · %1 / 120</source>
+        <translation>最近 60 秒 · %1 / 120</translation>
+    </message>
+    <message>
+        <source>Recording CSV (%1 rows): %2</source>
+        <translation>正在记录 CSV（%1 行）：%2</translation>
+    </message>
+    <message>
+        <source>Saved CSV (%1 rows): %2</source>
+        <translation>已保存 CSV（%1 行）：%2</translation>
+    </message>
+</context>
+<context>
     <name>DeviceStatsWindow</name>
     <message>
         <source>Device stats · %1</source>
@@ -18690,6 +18825,30 @@
     <message>
         <source>Extended phone telemetry is unavailable on this connection</source>
         <translation>当前连接不支持扩展设备遥测</translation>
+    </message>
+    <message>
+        <source>Logging · %1</source>
+        <translation>记录中 · %1</translation>
+    </message>
+    <message>
+        <source>Stop log</source>
+        <translation>停止记录</translation>
+    </message>
+    <message>
+        <source>Start log</source>
+        <translation>开始记录</translation>
+    </message>
+    <message>
+        <source>Recording CSV (%1 rows): %2</source>
+        <translation>正在记录 CSV（%1 行）：%2</translation>
+    </message>
+    <message>
+        <source>Saved CSV (%1 rows): %2</source>
+        <translation>已保存 CSV（%1 行）：%2</translation>
+    </message>
+    <message>
+        <source>Open folder</source>
+        <translation>打开文件夹</translation>
     </message>
 </context>
 <context>
@@ -18824,6 +18983,22 @@
     <message>
         <source>Unavailable</source>
         <translation>不可用</translation>
+    </message>
+    <message>
+        <source>Cannot create log folder</source>
+        <translation>无法创建日志文件夹</translation>
+    </message>
+    <message>
+        <source>Cannot open log file</source>
+        <translation>无法打开日志文件</translation>
+    </message>
+    <message>
+        <source>Cannot write log file</source>
+        <translation>无法写入日志文件</translation>
+    </message>
+    <message>
+        <source>Stopped logging after a write error</source>
+        <translation>写入出错，已停止记录</translation>
     </message>
 </context>
 <context>

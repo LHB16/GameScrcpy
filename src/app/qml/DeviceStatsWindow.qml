@@ -161,6 +161,13 @@ Window {
                         tone: !root.telemetry.online ? "idle"
                               : root.telemetry.paused ? "warn" : "ok"
                     }
+
+                    StatusPill {
+                        objectName: "statsLogStatusPill"
+                        visible: root.telemetry.logging
+                        text: qsTr("Logging · %1").arg(root.telemetry.loggedSamples)
+                        tone: "bad"
+                    }
                 }
 
                 RowLayout {
@@ -183,6 +190,15 @@ Window {
                         text: qsTr("Game")
                     }
                 }
+            }
+
+            Button {
+                objectName: "statsLogButton"
+                small: true
+                tone: root.telemetry.logging ? "danger" : "secondary"
+                iconName: root.telemetry.logging ? "stop" : "record"
+                text: root.telemetry.logging ? qsTr("Stop log") : qsTr("Start log")
+                onClicked: root.telemetry.toggleLogging()
             }
 
             Button {
@@ -346,23 +362,57 @@ Window {
             }
         }
 
-        RowLayout {
+        ColumnLayout {
             Layout.fillWidth: true
+            spacing: Theme.space.xxs
 
-            Text {
+            RowLayout {
                 Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: qsTr("Last 60 s · sampled every 500 ms (%1 / 120)").arg(root.telemetry.sampleCount)
-                color: Theme.colors.textTertiary
-                font: Theme.type.cap.figures
+
+                Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: qsTr("Last 60 s · sampled every 500 ms (%1 / 120)").arg(root.telemetry.sampleCount)
+                    color: Theme.colors.textTertiary
+                    font: Theme.type.cap.figures
+                }
+
+                Text {
+                    visible: !root.telemetry.hasTelemetry
+                    textFormat: Text.PlainText
+                    text: qsTr("Extended phone telemetry is unavailable on this connection")
+                    color: Theme.colors.textTertiary
+                    font: Theme.type.cap.font
+                }
             }
 
-            Text {
-                visible: !root.telemetry.hasTelemetry
-                textFormat: Text.PlainText
-                text: qsTr("Extended phone telemetry is unavailable on this connection")
-                color: Theme.colors.textTertiary
-                font: Theme.type.cap.font
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.space.xs
+                visible: root.telemetry.logging || root.telemetry.logFilePath !== "" || root.telemetry.logError !== ""
+
+                Text {
+                    objectName: "statsLogPath"
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    elide: Text.ElideMiddle
+                    color: root.telemetry.logError !== "" ? Theme.colors.dangerText : Theme.colors.textTertiary
+                    font: Theme.type.cap.figures
+                    text: root.telemetry.logError !== ""
+                          ? root.telemetry.logError
+                          : root.telemetry.logging
+                            ? qsTr("Recording CSV (%1 rows): %2").arg(root.telemetry.loggedSamples).arg(root.telemetry.logFilePath)
+                            : qsTr("Saved CSV (%1 rows): %2").arg(root.telemetry.loggedSamples).arg(root.telemetry.logFilePath)
+                }
+
+                Button {
+                    objectName: "statsOpenLogFolderButton"
+                    small: true
+                    tone: "ghost"
+                    iconName: "folder"
+                    text: qsTr("Open folder")
+                    onClicked: root.telemetry.openLogFolder()
+                }
             }
         }
     }

@@ -2,8 +2,11 @@
 
 #include <gs/protocol/Messages.h>
 
+#include <QElapsedTimer>
+#include <QFile>
 #include <QObject>
 #include <QString>
+#include <QTextStream>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QtQml/qqmlregistration.h>
@@ -46,6 +49,11 @@ class PhoneTelemetry final : public QObject
     Q_PROPERTY(bool hasTelemetry READ hasTelemetry NOTIFY changed FINAL)
     Q_PROPERTY(bool paused READ paused NOTIFY pausedChanged FINAL)
     Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop NOTIFY alwaysOnTopChanged FINAL)
+    Q_PROPERTY(bool logging READ logging NOTIFY loggingChanged FINAL)
+    Q_PROPERTY(QString logFilePath READ logFilePath NOTIFY loggingChanged FINAL)
+    Q_PROPERTY(QString logDirectory READ logDirectory CONSTANT FINAL)
+    Q_PROPERTY(int loggedSamples READ loggedSamples NOTIFY loggingChanged FINAL)
+    Q_PROPERTY(QString logError READ logError NOTIFY loggingChanged FINAL)
     Q_PROPERTY(int sampleCount READ sampleCount NOTIFY changed FINAL)
     Q_PROPERTY(QVariantMap current READ current NOTIFY changed FINAL)
     Q_PROPERTY(QVariantList fpsSeries READ fpsSeries NOTIFY changed FINAL)
@@ -62,8 +70,11 @@ class PhoneTelemetry final : public QObject
 public:
     static constexpr std::size_t kMaxSamples = 120;
     static constexpr int kPeriodMs = 500;
+    static constexpr int kFlushEverySamples = 10;
 
-    explicit PhoneTelemetry(QString serial, QString phoneName, QObject* parent = nullptr);
+    explicit PhoneTelemetry(QString serial, QString phoneName, QString logDirectory = QString(),
+                            QObject* parent = nullptr);
+    ~PhoneTelemetry() override;
 
     [[nodiscard]] QString serial() const { return m_serial; }
     [[nodiscard]] QString phoneName() const { return m_phoneName; }
@@ -73,6 +84,11 @@ public:
     [[nodiscard]] bool hasTelemetry() const noexcept { return m_hasTelemetry; }
     [[nodiscard]] bool paused() const noexcept { return m_paused; }
     [[nodiscard]] bool alwaysOnTop() const noexcept { return m_alwaysOnTop; }
+    [[nodiscard]] bool logging() const noexcept { return m_logging; }
+    [[nodiscard]] QString logFilePath() const { return m_logFilePath; }
+    [[nodiscard]] QString logDirectory() const { return m_logDirectory; }
+    [[nodiscard]] int loggedSamples() const noexcept { return m_loggedSamples; }
+    [[nodiscard]] QString logError() const { return m_logError; }
     [[nodiscard]] int sampleCount() const noexcept { return m_sampleCount; }
     [[nodiscard]] QVariantMap current() const { return m_current; }
 
@@ -92,11 +108,16 @@ public:
     Q_INVOKABLE void togglePaused();
     Q_INVOKABLE void setPaused(bool paused);
     Q_INVOKABLE void setAlwaysOnTop(bool on);
+    Q_INVOKABLE bool startLogging(const QString& directory = QString());
+    Q_INVOKABLE void stopLogging();
+    Q_INVOKABLE void toggleLogging();
+    Q_INVOKABLE void openLogFolder() const;
     Q_INVOKABLE void clearHistory();
 
     [[nodiscard]] static QString formatBytesPerSec(double bytesPerSec);
     [[nodiscard]] static QString formatRamMb(double usedMb, double totalMb);
     [[nodiscard]] static QString formatTempDeciC(int deciC);
+    [[nodiscard]] static QString formatCurrentMa(std::int64_t currentMicroA);
     [[nodiscard]] static QString formatPowerWatts(std::int64_t currentMicroA, std::uint32_t voltageMv);
     [[nodiscard]] static QString batteryTone(int percent, bool charging) noexcept;
     [[nodiscard]] static QString tempTone(std::optional<int> batteryDeciC, std::optional<int> cpuDeciC,
@@ -107,12 +128,18 @@ signals:
     void changed();
     void pausedChanged();
     void alwaysOnTopChanged();
+    void loggingChanged();
 
 private:
     static void pushSample(std::deque<double>& ring, double value);
     [[nodiscard]] static QVariantList toVariantList(const std::deque<double>& ring);
+    [[nodiscard]] static QString sanitizeFilePart(const QString& value);
+    [[nodiscard]] static QString csvEscape(const QString& value);
+    [[nodiscard]] static QString buildLogFilePath(const QString& directory, const QString& label);
+    void writeLogRow(const TelemetryInput& input);
 
     const QString m_serial;
+    const QString m_logDirectory;
     QString m_phoneName;
     QString m_foregroundApp;
     bool m_foregroundGame = false;
@@ -120,6 +147,13 @@ private:
     bool m_hasTelemetry = false;
     bool m_paused = false;
     bool m_alwaysOnTop = false;
+    bool m_logging = false;
+    QString m_logFilePath;
+    QString m_logError;
+    int m_loggedSamples = 0;
+    QFile m_logFile;
+    QTextStream m_logStream;
+    QElapsedTimer m_logTimer;
     int m_sampleCount = 0;
     QVariantMap m_current;
 

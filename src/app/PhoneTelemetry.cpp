@@ -1,6 +1,13 @@
 #include "PhoneTelemetry.h"
 
+#include <QDateTime>
+#include <QDesktopServices>
+#include <QDir>
+#include <QFileInfo>
+#include <QStandardPaths>
+#include <QStringConverter>
 #include <QStringList>
+#include <QUrl>
 
 #include <algorithm>
 #include <cmath>
@@ -11,6 +18,12 @@ namespace gs::app {
 namespace {
 
 const QString kDash = QStringLiteral("—");
+const QString kCsvHeader = QStringLiteral(
+    "timestamp_iso,elapsed_s,online,foreground_app,is_game,stream_fps,repeated_fps,bitrate_mbps,"
+    "latency_ms,encode_ms,decode_ms,network_ms,rtt_ms,refresh_hz,peak_refresh_hz,"
+    "cpu_pct,cpu_max_ghz,cpu_avg_ghz,ram_pct,ram_used_mb,ram_total_mb,"
+    "battery_pct,charging,battery_current_ma,battery_voltage_mv,battery_power_w,"
+    "bat_temp_c,cpu_temp_c,gpu_temp_c,skin_temp_c,net_rx_bps,net_tx_bps");
 
 QString toneName(const char* value)
 {
@@ -25,11 +38,44 @@ std::optional<int> knownTemp(std::int16_t deciC)
     return deciC;
 }
 
+QString optNumber(const std::optional<double>& value, int precision)
+{
+    if (!value || !std::isfinite(*value)) {
+        return QString();
+    }
+    return QString::number(*value, 'f', precision);
 }
 
-PhoneTelemetry::PhoneTelemetry(QString serial, QString phoneName, QObject* parent)
-    : QObject(parent), m_serial(std::move(serial)), m_phoneName(std::move(phoneName))
+QString optTemp(const std::optional<int>& deciC)
 {
+    if (!deciC) {
+        return QString();
+    }
+    return QString::number(*deciC / 10.0, 'f', 1);
+}
+
+QString fallbackLogDirectory()
+{
+    const QString appData = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    if (!appData.isEmpty()) {
+        return QDir(appData).filePath(QStringLiteral("telemetry-logs"));
+    }
+    return QDir::current().filePath(QStringLiteral("telemetry-logs"));
+}
+
+}
+
+PhoneTelemetry::PhoneTelemetry(QString serial, QString phoneName, QString logDirectory, QObject* parent)
+    : QObject(parent)
+    , m_serial(std::move(serial))
+    , m_logDirectory(logDirectory.isEmpty() ? fallbackLogDirectory() : std::move(logDirectory))
+    , m_phoneName(std::move(phoneName))
+{
+}
+
+PhoneTelemetry::~PhoneTelemetry()
+{
+    stopLogging();
 }
 
 void PhoneTelemetry::pushSample(std::deque<double>& ring, double value)
@@ -81,6 +127,15 @@ QString PhoneTelemetry::formatRamMb(double usedMb, double totalMb)
 QString PhoneTelemetry::formatTempDeciC(int deciC)
 {
     return QStringLiteral("%1 °C").arg(deciC / 10.0, 0, 'f', 1);
+}
+
+QString PhoneTelemetry::formatCurrentMa(std::int64_t currentMicroA)
+{
+    if (currentMicroA == protocol::DeviceTelemetry::kUnknownCurrent) {
+        return kDash;
+    }
+    const double ma = std::abs(static_cast<double>(currentMicroA)) / 1000.0;
+    return QString::number(ma, 'f', 1);
 }
 
 QString PhoneTelemetry::formatPowerWatts(std::int64_t currentMicroA, std::uint32_t voltageMv)
@@ -258,7 +313,7 @@ void PhoneTelemetry::record(const TelemetryInput& input)
             powerParts.append(tr("Charging"));
         }
         if (dev.batteryCurrentMicroA != DeviceTelemetry::kUnknownCurrent) {
-            powerParts.append(tr("%1 mA").arg(std::llround(std::abs(static_cast<double>(dev.batteryCurrentMicroA)) / 1000.0)));
+            powerParts.append(tr("%1 mA").arg(formatCurrentMa(dev.batteryCurrentMicroA)));
         }
         if (dev.batteryVoltageMv != DeviceTelemetry::kUnknownVoltage) {
             powerParts.append(tr("%1 mV").arg(dev.batteryVoltageMv));
@@ -338,6 +393,9 @@ void PhoneTelemetry::record(const TelemetryInput& input)
 
     m_current = std::move(snap);
     m_sampleCount = std::min(m_sampleCount + 1, static_cast<int>(kMaxSamples));
+    if (m_logging) {
+        writeLogRow(input);
+    }
     emit changed();
 }
 
@@ -362,6 +420,258 @@ void PhoneTelemetry::setAlwaysOnTop(bool on)
     }
     m_alwaysOnTop = on;
     emit alwaysOnTopChanged();
+}
+
+QString PhoneTelemetry::sanitizeFilePart(const QString& value)
+{
+    QString out;
+    out.reserve(value.size());
+    bool lastUnderscore = false;
+    for (const QChar ch : value) {
+        const bool ok = (ch >= u'a' && ch <= u'z') || (ch >= u'A' && ch <= u'Z') ||
+                        (ch >= u'0' && ch <= u'9') || ch == u'-';
+        if (ok) {
+            out.append(ch);
+            lastUnderscore = false;
+        } else if (!out.isEmpty() && !lastUnderscore) {
+            out.append(u'_');
+            lastUnderscore = true;
+        }
+        if (out.size() >= 48) {
+            break;
+        }
+    }
+    while (out.endsWith(u'_')) {
+        out.chop(1);
+    }
+    return out.isEmpty() ? QStringLiteral("phone") : out;
+}
+
+QString PhoneTelemetry::csvEscape(const QString& value)
+{
+    if (!value.contains(u',') && !value.contains(u'"') && !value.contains(u'\n') && !value.contains(u'\r')) {
+        return value;
+    }
+    QString escaped = value;
+    escaped.replace(u'"', QStringLiteral("\"\""));
+    return QStringLiteral("\"%1\"").arg(escaped);
+}
+
+QString PhoneTelemetry::buildLogFilePath(const QString& directory, const QString& label)
+{
+    const QString base = QStringLiteral("telemetry_%1_%2")
+                             .arg(sanitizeFilePart(label),
+                                  QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss")));
+    const QDir dir(directory);
+    QString candidate = dir.filePath(base + QStringLiteral(".csv"));
+    int suffix = 1;
+    while (QFileInfo::exists(candidate)) {
+        candidate = dir.filePath(QStringLiteral("%1-%2.csv").arg(base).arg(suffix));
+        ++suffix;
+    }
+    return candidate;
+}
+
+bool PhoneTelemetry::startLogging(const QString& directory)
+{
+    if (m_logging) {
+        return true;
+    }
+    const QString targetDir = directory.trimmed().isEmpty() ? m_logDirectory : directory.trimmed();
+    if (!QDir().mkpath(targetDir)) {
+        m_logError = tr("Cannot create log folder");
+        emit loggingChanged();
+        return false;
+    }
+    const QString label = m_phoneName.isEmpty() ? m_serial : m_phoneName;
+    const QString path = buildLogFilePath(targetDir, label);
+    m_logFile.setFileName(path);
+    if (!m_logFile.open(QIODevice::WriteOnly | QIODevice::Truncate | QIODevice::Text)) {
+        m_logError = tr("Cannot open log file");
+        m_logFile.setFileName(QString());
+        emit loggingChanged();
+        return false;
+    }
+    m_logStream.setDevice(&m_logFile);
+    m_logStream.setEncoding(QStringConverter::Utf8);
+    m_logStream << kCsvHeader << '\n';
+    m_logStream.flush();
+    if (m_logFile.error() != QFileDevice::NoError) {
+        m_logError = tr("Cannot write log file");
+        m_logStream.setDevice(nullptr);
+        m_logFile.close();
+        emit loggingChanged();
+        return false;
+    }
+    m_logFilePath = QDir::toNativeSeparators(path);
+    m_logError.clear();
+    m_loggedSamples = 0;
+    m_logging = true;
+    m_logTimer.start();
+    emit loggingChanged();
+    return true;
+}
+
+void PhoneTelemetry::stopLogging()
+{
+    if (!m_logging && !m_logFile.isOpen()) {
+        return;
+    }
+    if (m_logFile.isOpen()) {
+        m_logStream.flush();
+        m_logStream.setDevice(nullptr);
+        m_logFile.close();
+    }
+    m_logging = false;
+    emit loggingChanged();
+}
+
+void PhoneTelemetry::toggleLogging()
+{
+    if (m_logging) {
+        stopLogging();
+    } else {
+        startLogging();
+    }
+}
+
+void PhoneTelemetry::openLogFolder() const
+{
+    const QString target = !m_logFilePath.isEmpty() ? QFileInfo(m_logFilePath).absolutePath() : m_logDirectory;
+    if (target.isEmpty()) {
+        return;
+    }
+    QDir().mkpath(target);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(target));
+}
+
+void PhoneTelemetry::writeLogRow(const TelemetryInput& input)
+{
+    using protocol::DeviceTelemetry;
+
+    QString refreshText;
+    QString peakRefreshText;
+    double shownRefresh = input.refreshHz;
+    if (input.device && input.device->peakRefreshMilliHz > 0) {
+        const double peak = static_cast<double>(input.device->peakRefreshMilliHz) / 1000.0;
+        peakRefreshText = QString::number(peak, 'f', 1);
+        if (shownRefresh <= 0) {
+            shownRefresh = peak;
+        }
+    }
+    if (shownRefresh > 0) {
+        refreshText = QString::number(shownRefresh, 'f', 1);
+    }
+
+    QString cpuPct;
+    QString cpuMaxGhz;
+    QString cpuAvgGhz;
+    QString ramPct;
+    QString ramUsedMb;
+    QString ramTotalMb;
+    QString batteryPct;
+    QString charging;
+    QString currentMa;
+    QString voltageMv;
+    QString powerW;
+    QString batTemp;
+    QString cpuTemp;
+    QString gpuTemp;
+    QString skinTemp;
+    QString netRx;
+    QString netTx;
+
+    if (input.device) {
+        const auto& dev = *input.device;
+        if (dev.cpuPermille != DeviceTelemetry::kUnknownCpu) {
+            cpuPct = QString::number(std::min<int>(dev.cpuPermille, DeviceTelemetry::kMaxCpu) / 10.0, 'f', 1);
+        }
+        if (dev.cpuFreqKhz > 0) {
+            cpuMaxGhz = QString::number(static_cast<double>(dev.cpuFreqKhz) / 1'000'000.0, 'f', 3);
+        }
+        if (dev.cpuAvgFreqKhz > 0) {
+            cpuAvgGhz = QString::number(static_cast<double>(dev.cpuAvgFreqKhz) / 1'000'000.0, 'f', 3);
+        }
+        if (dev.ramTotalKb > 0) {
+            const double used = static_cast<double>(dev.ramUsedKb) / 1024.0;
+            const double total = static_cast<double>(dev.ramTotalKb) / 1024.0;
+            ramPct = QString::number(std::clamp(used * 100.0 / total, 0.0, 100.0), 'f', 1);
+            ramUsedMb = QString::number(used, 'f', 1);
+            ramTotalMb = QString::number(total, 'f', 1);
+        }
+        if (dev.batteryPercent != DeviceTelemetry::kUnknownBattery) {
+            batteryPct = QString::number(std::min<int>(dev.batteryPercent, DeviceTelemetry::kMaxBattery));
+        }
+        charging = dev.charging ? QStringLiteral("1") : QStringLiteral("0");
+        if (dev.batteryCurrentMicroA != DeviceTelemetry::kUnknownCurrent) {
+            currentMa = QString::number(static_cast<double>(dev.batteryCurrentMicroA) / 1000.0, 'f', 3);
+        }
+        if (dev.batteryVoltageMv != DeviceTelemetry::kUnknownVoltage) {
+            voltageMv = QString::number(dev.batteryVoltageMv);
+        }
+        if (dev.batteryCurrentMicroA != DeviceTelemetry::kUnknownCurrent &&
+            dev.batteryVoltageMv != DeviceTelemetry::kUnknownVoltage) {
+            const double watts = static_cast<double>(dev.batteryCurrentMicroA) *
+                                 static_cast<double>(dev.batteryVoltageMv) / 1.0e9;
+            powerW = QString::number(watts, 'f', 3);
+        }
+        batTemp = optTemp(knownTemp(dev.batteryTempDeciC));
+        cpuTemp = optTemp(knownTemp(dev.cpuTempDeciC));
+        gpuTemp = optTemp(knownTemp(dev.gpuTempDeciC));
+        skinTemp = optTemp(knownTemp(dev.skinTempDeciC));
+        if (dev.netRxBytesPerSec != DeviceTelemetry::kUnknownNetRate) {
+            netRx = QString::number(dev.netRxBytesPerSec);
+        }
+        if (dev.netTxBytesPerSec != DeviceTelemetry::kUnknownNetRate) {
+            netTx = QString::number(dev.netTxBytesPerSec);
+        }
+    }
+
+    const QStringList fields = {
+        QDateTime::currentDateTime().toString(Qt::ISODateWithMs),
+        QString::number(m_logTimer.elapsed() / 1000.0, 'f', 2),
+        input.online ? QStringLiteral("1") : QStringLiteral("0"),
+        csvEscape(input.foregroundApp),
+        input.foregroundGame ? QStringLiteral("1") : QStringLiteral("0"),
+        QString::number(std::max(0.0, input.streamFps), 'f', 2),
+        QString::number(std::max(0.0, input.repeatedFps), 'f', 2),
+        QString::number(std::max(0.0, input.bitrateMbps), 'f', 3),
+        optNumber(input.latencyMs, 2),
+        optNumber(input.encodeMs, 2),
+        optNumber(input.decodeMs, 2),
+        optNumber(input.networkMs, 2),
+        optNumber(input.roundTripMs, 2),
+        refreshText,
+        peakRefreshText,
+        cpuPct,
+        cpuMaxGhz,
+        cpuAvgGhz,
+        ramPct,
+        ramUsedMb,
+        ramTotalMb,
+        batteryPct,
+        charging,
+        currentMa,
+        voltageMv,
+        powerW,
+        batTemp,
+        cpuTemp,
+        gpuTemp,
+        skinTemp,
+        netRx,
+        netTx,
+    };
+    m_logStream << fields.join(u',') << '\n';
+    ++m_loggedSamples;
+    if (m_loggedSamples % kFlushEverySamples == 0) {
+        m_logStream.flush();
+    }
+    if (m_logFile.error() != QFileDevice::NoError) {
+        m_logError = tr("Stopped logging after a write error");
+        stopLogging();
+        return;
+    }
+    emit loggingChanged();
 }
 
 void PhoneTelemetry::clearHistory()
