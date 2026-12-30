@@ -10883,8 +10883,8 @@ bool DeviceManager::phoneStatusOn(const Row& row) const
 void DeviceManager::syncPhoneStatus(Row& row)
 {
     const bool on = phoneStatusOn(row);
-    const bool available = row.host.isEmpty() && hasCapability(row, protocol::Welcome::kDeviceStatus);
-    const bool shown = on && row.host.isEmpty() && row.mirror != nullptr;
+    const bool available = hasCapability(row, protocol::Welcome::kDeviceStatus);
+    const bool shown = on && row.mirror != nullptr;
     if (row.controller != nullptr) {
         row.controller->setStatusReports(shown);
     }
@@ -12164,6 +12164,8 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
     });
     connect(controller, &SessionController::foregroundAppChanged, this,
             [this, key](const QString& foreground, const QString&, bool game) { foregroundApp(key, foreground, game); });
+    connect(controller, &SessionController::deviceStatusArrived, this,
+            [this, key](const protocol::DeviceStatus& status) { phoneStatusArrived(key, status); });
     connect(controller, &SessionController::refused, this,
             [this, key](protocol::NoticeTopic topic, protocol::ErrorCode code, const QString& message) {
                 if (topic == protocol::NoticeTopic::Desktop || topic == protocol::NoticeTopic::Application) {

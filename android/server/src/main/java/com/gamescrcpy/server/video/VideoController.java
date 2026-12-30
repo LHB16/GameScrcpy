@@ -88,6 +88,7 @@ public final class VideoController {
     }
 
     private Independent shown;
+    private int lastTurnedRotation;
     private VideoSettings settings;
     private VideoPriority priority = VideoPriority.BALANCED;
     private RateController rate;
@@ -227,6 +228,7 @@ public final class VideoController {
                     synchronized (this) {
                         released = shown;
                         shown = created;
+                        lastTurnedRotation = 0;
                     }
                     displayId = created.displayId();
                 }
@@ -234,6 +236,7 @@ public final class VideoController {
                 synchronized (this) {
                     released = shown;
                     shown = null;
+                    lastTurnedRotation = 0;
                 }
                 displayId = (int) message.displayId;
             }
@@ -357,6 +360,7 @@ public final class VideoController {
             synchronized (this) {
                 released = shown;
                 shown = null;
+                lastTurnedRotation = 0;
             }
         }
         if (released != null) {
@@ -597,9 +601,17 @@ public final class VideoController {
         if (shown == null || snapshot.displayId() != shown.displayId()) {
             return false;
         }
+        if (snapshot.rotation() == 0) {
+            lastTurnedRotation = 0;
+            return false;
+        }
         if (snapshot.width() == shown.width() && snapshot.height() == shown.height()) {
             return false;
         }
+        if (snapshot.rotation() == lastTurnedRotation) {
+            return false;
+        }
+        lastTurnedRotation = snapshot.rotation();
         Log.i("independent display " + shown.displayId() + " turned to rotation " + snapshot.rotation() + " at "
                 + snapshot.width() + "x" + snapshot.height() + " at " + shown.densityDpi()
                 + " dpi; resizing it so the picture stays upright");

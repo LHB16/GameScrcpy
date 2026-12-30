@@ -633,6 +633,35 @@ class VideoControllerTest {
     }
 
     @Test
+    void staleSameRotationEchoDoesNotBounceTheIndependentDisplay() {
+        final VideoController apps = withScreens(snapshot(0, 1280, 2772, 0, 520));
+        apps.configure(independent(0, 0, 0));
+        apps.displayChanged(snapshot(7, 2776, 1280, 1, 521));
+        apps.displayChanged(snapshot(7, 1280, 2776, 1, 521));
+        apps.displayChanged(snapshot(7, 2776, 1280, 1, 521));
+        assertEquals(List.of("resize 7 2776x1280 521"),
+                List.copyOf(screens.calls.subList(1, screens.calls.size())));
+
+        apps.displayChanged(snapshot(7, 2776, 1280, 0, 521));
+        apps.displayChanged(snapshot(7, 1280, 2776, 1, 521));
+        assertEquals(List.of("resize 7 2776x1280 521", "resize 7 1280x2776 521"),
+                List.copyOf(screens.calls.subList(1, screens.calls.size())));
+        apps.close();
+    }
+
+    @Test
+    void staleUprightSizeChangeDoesNotBounceTheIndependentDisplay() {
+        final VideoController apps = withScreens(snapshot(0, 1280, 2772, 0, 520));
+        apps.configure(independent(0, 0, 0));
+        assertTrue(apps.resizeIndependent(1920, 1024));
+        apps.displayChanged(snapshot(7, 1816, 1016, 0, 521));
+        apps.displayChanged(snapshot(7, 1920, 1024, 0, 521));
+        assertEquals(List.of("resize 7 1920x1024 521"),
+                List.copyOf(screens.calls.subList(1, screens.calls.size())));
+        apps.close();
+    }
+
+    @Test
     void anIndependentDisplayIsMadeAtTheSizeItsVideoIsSentAtWithItsDensityScaled() {
         final VideoController apps = withScreens(snapshot(0, 1220, 2712, 0, 480));
         final ConfigureVideo limited = independent(0, 0, 0);
