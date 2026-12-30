@@ -1,0 +1,138 @@
+#pragma once
+
+#include <gs/protocol/Messages.h>
+
+#include <QObject>
+#include <QString>
+#include <QVariantList>
+#include <QVariantMap>
+#include <QtQml/qqmlregistration.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <optional>
+
+namespace gs::app {
+
+struct TelemetryInput {
+    bool online = false;
+    bool hasTelemetry = false;
+    QString phoneName;
+    QString foregroundApp;
+    bool foregroundGame = false;
+    double streamFps = 0.0;
+    double repeatedFps = 0.0;
+    double bitrateMbps = 0.0;
+    std::optional<double> latencyMs;
+    std::optional<double> decodeMs;
+    std::optional<double> encodeMs;
+    std::optional<double> networkMs;
+    std::optional<double> roundTripMs;
+    double refreshHz = 0.0;
+    std::optional<protocol::DeviceTelemetry> device;
+};
+
+class PhoneTelemetry final : public QObject
+{
+    Q_OBJECT
+    QML_ELEMENT
+    QML_UNCREATABLE("Phone telemetry is opened from a phone")
+    Q_PROPERTY(QString serial READ serial CONSTANT FINAL)
+    Q_PROPERTY(QString phoneName READ phoneName NOTIFY changed FINAL)
+    Q_PROPERTY(QString foregroundApp READ foregroundApp NOTIFY changed FINAL)
+    Q_PROPERTY(bool foregroundGame READ foregroundGame NOTIFY changed FINAL)
+    Q_PROPERTY(bool online READ online NOTIFY changed FINAL)
+    Q_PROPERTY(bool hasTelemetry READ hasTelemetry NOTIFY changed FINAL)
+    Q_PROPERTY(bool paused READ paused NOTIFY pausedChanged FINAL)
+    Q_PROPERTY(bool alwaysOnTop READ alwaysOnTop NOTIFY alwaysOnTopChanged FINAL)
+    Q_PROPERTY(int sampleCount READ sampleCount NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantMap current READ current NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList fpsSeries READ fpsSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList bitrateSeries READ bitrateSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList latencySeries READ latencySeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList cpuSeries READ cpuSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList cpuFreqSeries READ cpuFreqSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList ramSeries READ ramSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList batterySeries READ batterySeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList tempSeries READ tempSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList refreshSeries READ refreshSeries NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList netSeries READ netSeries NOTIFY changed FINAL)
+
+public:
+    static constexpr std::size_t kMaxSamples = 120;
+    static constexpr int kPeriodMs = 500;
+
+    explicit PhoneTelemetry(QString serial, QString phoneName, QObject* parent = nullptr);
+
+    [[nodiscard]] QString serial() const { return m_serial; }
+    [[nodiscard]] QString phoneName() const { return m_phoneName; }
+    [[nodiscard]] QString foregroundApp() const { return m_foregroundApp; }
+    [[nodiscard]] bool foregroundGame() const noexcept { return m_foregroundGame; }
+    [[nodiscard]] bool online() const noexcept { return m_online; }
+    [[nodiscard]] bool hasTelemetry() const noexcept { return m_hasTelemetry; }
+    [[nodiscard]] bool paused() const noexcept { return m_paused; }
+    [[nodiscard]] bool alwaysOnTop() const noexcept { return m_alwaysOnTop; }
+    [[nodiscard]] int sampleCount() const noexcept { return m_sampleCount; }
+    [[nodiscard]] QVariantMap current() const { return m_current; }
+
+    [[nodiscard]] QVariantList fpsSeries() const { return toVariantList(m_fps); }
+    [[nodiscard]] QVariantList bitrateSeries() const { return toVariantList(m_bitrate); }
+    [[nodiscard]] QVariantList latencySeries() const { return toVariantList(m_latency); }
+    [[nodiscard]] QVariantList cpuSeries() const { return toVariantList(m_cpu); }
+    [[nodiscard]] QVariantList cpuFreqSeries() const { return toVariantList(m_cpuFreq); }
+    [[nodiscard]] QVariantList ramSeries() const { return toVariantList(m_ram); }
+    [[nodiscard]] QVariantList batterySeries() const { return toVariantList(m_battery); }
+    [[nodiscard]] QVariantList tempSeries() const { return toVariantList(m_temp); }
+    [[nodiscard]] QVariantList refreshSeries() const { return toVariantList(m_refresh); }
+    [[nodiscard]] QVariantList netSeries() const { return toVariantList(m_net); }
+
+    void record(const TelemetryInput& input);
+
+    Q_INVOKABLE void togglePaused();
+    Q_INVOKABLE void setPaused(bool paused);
+    Q_INVOKABLE void setAlwaysOnTop(bool on);
+    Q_INVOKABLE void clearHistory();
+
+    [[nodiscard]] static QString formatBytesPerSec(double bytesPerSec);
+    [[nodiscard]] static QString formatRamMb(double usedMb, double totalMb);
+    [[nodiscard]] static QString formatTempDeciC(int deciC);
+    [[nodiscard]] static QString formatPowerWatts(std::int64_t currentMicroA, std::uint32_t voltageMv);
+    [[nodiscard]] static QString batteryTone(int percent, bool charging) noexcept;
+    [[nodiscard]] static QString tempTone(std::optional<int> batteryDeciC, std::optional<int> cpuDeciC,
+                                          std::optional<int> gpuDeciC, std::optional<int> skinDeciC) noexcept;
+    [[nodiscard]] static QString loadTone(double percent, double warnAt, double dangerAt) noexcept;
+
+signals:
+    void changed();
+    void pausedChanged();
+    void alwaysOnTopChanged();
+
+private:
+    static void pushSample(std::deque<double>& ring, double value);
+    [[nodiscard]] static QVariantList toVariantList(const std::deque<double>& ring);
+
+    const QString m_serial;
+    QString m_phoneName;
+    QString m_foregroundApp;
+    bool m_foregroundGame = false;
+    bool m_online = false;
+    bool m_hasTelemetry = false;
+    bool m_paused = false;
+    bool m_alwaysOnTop = false;
+    int m_sampleCount = 0;
+    QVariantMap m_current;
+
+    std::deque<double> m_fps;
+    std::deque<double> m_bitrate;
+    std::deque<double> m_latency;
+    std::deque<double> m_cpu;
+    std::deque<double> m_cpuFreq;
+    std::deque<double> m_ram;
+    std::deque<double> m_battery;
+    std::deque<double> m_temp;
+    std::deque<double> m_refresh;
+    std::deque<double> m_net;
+};
+
+}

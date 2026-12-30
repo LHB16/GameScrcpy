@@ -186,6 +186,69 @@
       "hex": "030b000000020107"
     },
     {
+      "name": "subscribe-telemetry-period-too-short",
+      "channel": "control",
+      "direction": "toServer",
+      "error": "OutOfRange",
+      "hex": "030e000000030101f3"
+    },
+    {
+      "name": "subscribe-telemetry-period-too-long",
+      "channel": "control",
+      "direction": "toServer",
+      "error": "OutOfRange",
+      "hex": "030e0000000301ea61"
+    },
+    {
+      "name": "subscribe-telemetry-on-bulk",
+      "channel": "bulk",
+      "direction": "toServer",
+      "error": "UnexpectedType",
+      "hex": "030e000000030101f4"
+    },
+    {
+      "name": "device-telemetry-battery-out-of-range",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "OutOfRange",
+      "hex": "83070000003c6500016800000000000000000000100401f401c2017200fa001e84800016e36000000000007a120000000000003d09000001d4c00000000000000000"
+    },
+    {
+      "name": "device-telemetry-cpu-out-of-range",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "OutOfRange",
+      "hex": "83070000003c5000016800000000000000000000100401f401c2017203e9001e84800016e36000000000007a120000000000003d09000001d4c00000000000000000"
+    },
+    {
+      "name": "device-telemetry-ram-used-exceeds-total",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "OutOfRange",
+      "hex": "83070000003c5000016800000000000000000000100401f401c2017200fa001e84800016e36000000000007a120000000000007a12010001d4c00000000000000000"
+    },
+    {
+      "name": "device-telemetry-ram-used-without-total",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "OutOfRange",
+      "hex": "83070000003c5000016800000000000000000000100401f401c2017200fa001e84800016e360000000000000000000000000000000010001d4c00000000000000000"
+    },
+    {
+      "name": "device-telemetry-truncated",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "Truncated",
+      "hex": "8307000000025000"
+    },
+    {
+      "name": "device-telemetry-trailing",
+      "channel": "control",
+      "direction": "toClient",
+      "error": "TrailingBytes",
+      "hex": "83070000003d5000016800000000000000000000100401f401c2017200fa001e84800016e36000000000007a120000000000003d09000001d4c0000000000000000000"
+    },
+    {
       "name": "device-status-battery-out-of-range",
       "channel": "control",
       "direction": "toClient",
@@ -519,7 +582,7 @@
       "channel": "handshake",
       "direction": "toClient",
       "error": "ReservedBitsSet",
-      "hex": "80030000000e00000000001c0000000000010000"
+      "hex": "80030000000e00000000001c0000000000020000"
     },
     {
       "name": "welcome-invalid-resumed",

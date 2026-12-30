@@ -694,6 +694,22 @@ public final class Messages {
         }
     }
 
+    public static final class SubscribeTelemetry implements Message {
+        public static final int MIN_PERIOD_MS = 500;
+        public static final int MAX_PERIOD_MS = 60_000;
+
+        public boolean on;
+        public int periodMs = MIN_PERIOD_MS;
+
+        @Override public MessageType type() { return MessageType.SUBSCRIBE_TELEMETRY; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            on = v.bool("on", on);
+            periodMs = v.u16Range("periodMs", periodMs, MIN_PERIOD_MS, MAX_PERIOD_MS);
+        }
+    }
+
     public static final class StartHome implements Message {
         @Override public MessageType type() { return MessageType.START_HOME; }
 
@@ -893,6 +909,69 @@ public final class Messages {
         @Override
         public void visit(FieldVisitor v) {
             flags = v.flags8(flags, "awake", "displayOff");
+        }
+    }
+
+    public static final class DeviceTelemetry implements Message {
+        public static final int MAX_BATTERY = 100;
+        public static final int UNKNOWN_BATTERY = 255;
+        public static final int UNKNOWN_TEMPERATURE = Short.MIN_VALUE;
+        public static final long UNKNOWN_CURRENT = Long.MIN_VALUE;
+        public static final long UNKNOWN_VOLTAGE = 0L;
+        public static final int MAX_CPU = 1000;
+        public static final int UNKNOWN_CPU = 65_535;
+        public static final long UNKNOWN_FREQ_KHZ = 0L;
+        public static final long UNKNOWN_RAM_KB = 0L;
+        public static final long UNKNOWN_REFRESH_MILLI_HZ = 0L;
+        public static final long UNKNOWN_NET_RATE = 0xFFFF_FFFFL;
+
+        public int batteryPercent = UNKNOWN_BATTERY;
+        public boolean charging;
+        public int batteryTempDeciC = UNKNOWN_TEMPERATURE;
+        public long batteryCurrentMicroA = UNKNOWN_CURRENT;
+        public long batteryVoltageMv = UNKNOWN_VOLTAGE;
+        public int cpuTempDeciC = UNKNOWN_TEMPERATURE;
+        public int gpuTempDeciC = UNKNOWN_TEMPERATURE;
+        public int skinTempDeciC = UNKNOWN_TEMPERATURE;
+        public int cpuPermille = UNKNOWN_CPU;
+        public long cpuFreqKhz = UNKNOWN_FREQ_KHZ;
+        public long cpuAvgFreqKhz = UNKNOWN_FREQ_KHZ;
+        public long ramTotalKb = UNKNOWN_RAM_KB;
+        public long ramUsedKb = UNKNOWN_RAM_KB;
+        public long peakRefreshMilliHz = UNKNOWN_REFRESH_MILLI_HZ;
+        public long netRxBytesPerSec = UNKNOWN_NET_RATE;
+        public long netTxBytesPerSec = UNKNOWN_NET_RATE;
+
+        @Override public MessageType type() { return MessageType.DEVICE_TELEMETRY; }
+
+        @Override
+        public void visit(FieldVisitor v) {
+            batteryPercent = v.u8("batteryPercent", batteryPercent);
+            charging = v.bool("charging", charging);
+            batteryTempDeciC = v.i16("batteryTempDeciC", batteryTempDeciC);
+            batteryCurrentMicroA = v.i64("batteryCurrentMicroA", batteryCurrentMicroA);
+            batteryVoltageMv = v.u32("batteryVoltageMv", batteryVoltageMv);
+            cpuTempDeciC = v.i16("cpuTempDeciC", cpuTempDeciC);
+            gpuTempDeciC = v.i16("gpuTempDeciC", gpuTempDeciC);
+            skinTempDeciC = v.i16("skinTempDeciC", skinTempDeciC);
+            cpuPermille = v.u16("cpuPermille", cpuPermille);
+            cpuFreqKhz = v.u32("cpuFreqKhz", cpuFreqKhz);
+            cpuAvgFreqKhz = v.u32("cpuAvgFreqKhz", cpuAvgFreqKhz);
+            ramTotalKb = v.u64("ramTotalKb", ramTotalKb);
+            ramUsedKb = v.u64("ramUsedKb", ramUsedKb);
+            peakRefreshMilliHz = v.u32("peakRefreshMilliHz", peakRefreshMilliHz);
+            netRxBytesPerSec = v.u32("netRxBytesPerSec", netRxBytesPerSec);
+            netTxBytesPerSec = v.u32("netTxBytesPerSec", netTxBytesPerSec);
+        }
+
+        @Override
+        public boolean isValid() {
+            final boolean batteryOk = batteryPercent <= MAX_BATTERY || batteryPercent == UNKNOWN_BATTERY;
+            final boolean cpuOk = cpuPermille <= MAX_CPU || cpuPermille == UNKNOWN_CPU;
+            final boolean ramOk = ramTotalKb == UNKNOWN_RAM_KB
+                    ? ramUsedKb == 0L
+                    : Long.compareUnsigned(ramUsedKb, ramTotalKb) <= 0;
+            return batteryOk && cpuOk && ramOk;
         }
     }
 

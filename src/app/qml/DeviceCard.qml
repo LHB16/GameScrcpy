@@ -1288,6 +1288,13 @@ Card {
                 visible: diagnosticsCommand.enabled
             }
             CommandMenuItem { commandState: diagnosticsCommand; choice: true }
+            MenuItem {
+                objectName: "deviceStatsInCard"
+                visible: card.isPhone
+                iconName: "activity"
+                text: qsTr("Device stats…")
+                onTriggered: DeviceManager.showDeviceStats(card.serial)
+            }
             MenuSeparator {
                 visible: backCommand.enabled && endWirelessCommand.enabled
             }

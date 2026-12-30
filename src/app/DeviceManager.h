@@ -106,6 +106,7 @@ namespace gs::app {
 class AppActions;
 enum class PackageAction : std::uint8_t;
 class AdbConsole;
+class PhoneTelemetry;
 class AppCatalog;
 class AppSettings;
 class AoaSession;
@@ -367,6 +368,7 @@ public:
     void showDraftProblem(const QString& problem);
     Q_INVOKABLE void showAssistant(const QString& serial);
     Q_INVOKABLE void showAdbConsole(const QString& serial);
+    Q_INVOKABLE void showDeviceStats(const QString& serial);
     Q_INVOKABLE bool saveEditingAs(const QString& serial, const QString& name);
     Q_INVOKABLE bool restoreEditing(const QString& serial);
     Q_INVOKABLE bool restoreProfile(const QString& id);
@@ -686,6 +688,8 @@ private:
         std::optional<protocol::CursorState> loggedCursor;
         bool unsavedPhoneStatus = false;
         QString phoneStatusText;
+        std::optional<protocol::DeviceTelemetry> latestTelemetry;
+        QPointer<PhoneTelemetry> telemetryModel;
         PhoneInputBox inputBox;
         bool headless = false;
         bool syncOpened = false;
@@ -884,6 +888,9 @@ private:
     [[nodiscard]] bool phoneStatusOn(const Row& row) const;
     void syncPhoneStatus(Row& row);
     void phoneStatusArrived(const QString& serial, const protocol::DeviceStatus& status);
+    void phoneTelemetryArrived(const QString& serial, const protocol::DeviceTelemetry& telemetry);
+    struct Measures;
+    void pushTelemetrySample(Row& row, const Measures* measures);
     [[nodiscard]] CompanionLink::Listener companionListener(const QString& serial, quint64 ticket);
     void startCompanionLink(Row& row, quint64 ticket, std::unique_ptr<CompanionLink> link);
     void syncCompanionLan(Row& row);
@@ -944,7 +951,6 @@ private:
     void appDisplayRefused(const QString& key, protocol::NoticeTopic topic, protocol::ErrorCode code,
                            const QString& message);
     void endAppDisplay(const QString& key, const QString& reason = {});
-    struct Measures;
     [[nodiscard]] Measures measure(Row& row);
     [[nodiscard]] static QStringList describe(const Measures& measures);
     static void restartMeasures(Row& row);
@@ -1132,6 +1138,7 @@ private:
     QPointer<QWindow> m_visionWindow;
     QPointer<VisionWorkbench> m_vision;
     std::map<QString, QPointer<QWindow>> m_consoles;
+    std::map<QString, QPointer<QWindow>> m_statsWindows;
     QString m_materialsClient;
     QPointer<GridWindow> m_grid;
     LogicConsole m_logicConsole;

@@ -15,6 +15,8 @@ import com.gamescrcpy.protocol.Enums.TouchAction;
 import com.gamescrcpy.protocol.Enums.VideoPriority;
 import com.gamescrcpy.protocol.Messages.ClientHello;
 import com.gamescrcpy.protocol.Messages.DeviceStatus;
+import com.gamescrcpy.protocol.Messages.DeviceTelemetry;
+import com.gamescrcpy.protocol.Messages.SubscribeTelemetry;
 import com.gamescrcpy.protocol.Messages.Display;
 import com.gamescrcpy.protocol.Messages.GetClipboard;
 import com.gamescrcpy.protocol.Messages.RequestFailed;
@@ -142,7 +144,7 @@ class RobustnessTest {
         assertEncodeError(EncodeError.MALFORMED_UTF8, () -> Codec.encodeFrame(text));
 
         final Welcome reserved = new Welcome();
-        reserved.capabilities = 1L << 16;
+        reserved.capabilities = 1L << 17;
         assertEncodeError(EncodeError.VALUE_OUT_OF_RANGE, () -> Codec.encodeFrame(reserved));
 
         final DeviceStatus overfull = new DeviceStatus();
@@ -699,6 +701,27 @@ class RobustnessTest {
     void r12StorageCarriesEachVolumeKindAtMostOnce() {
         assertEquals(1L << 15, Constants.CAPABILITY_STORAGE);
         assertEquals(Constants.CAPABILITY_STORAGE, Constants.CAPABILITY_MASK & Constants.CAPABILITY_STORAGE);
+        assertEquals(Constants.CAPABILITY_DEVICE_TELEMETRY,
+                Constants.CAPABILITY_MASK & Constants.CAPABILITY_DEVICE_TELEMETRY);
+        assertEquals(1L << 16, Constants.CAPABILITY_DEVICE_TELEMETRY);
+        assertTrue(FrameContext.CONTROL.allows(MessageType.SUBSCRIBE_TELEMETRY));
+        assertTrue(FrameContext.CONTROL.allows(MessageType.DEVICE_TELEMETRY));
+        assertFalse(FrameContext.BULK.allows(MessageType.DEVICE_TELEMETRY));
+        final DeviceTelemetry emptyTelemetry = new DeviceTelemetry();
+        assertTrue(emptyTelemetry.isValid());
+        final byte[] telemetryBytes = Codec.encodeFrame(emptyTelemetry);
+        final DeviceTelemetry decodedTelemetry = assertInstanceOf(DeviceTelemetry.class,
+                Codec.decodeFrame(FrameContext.CONTROL, Direction.TO_CLIENT, telemetryBytes, 0, telemetryBytes.length));
+        assertEquals(DeviceTelemetry.UNKNOWN_CURRENT, decodedTelemetry.batteryCurrentMicroA);
+        assertEquals(DeviceTelemetry.UNKNOWN_NET_RATE, decodedTelemetry.netRxBytesPerSec);
+        final SubscribeTelemetry sub = new SubscribeTelemetry();
+        sub.on = true;
+        sub.periodMs = SubscribeTelemetry.MIN_PERIOD_MS;
+        final byte[] subBytes = Codec.encodeFrame(sub);
+        final SubscribeTelemetry decodedSub = assertInstanceOf(SubscribeTelemetry.class,
+                Codec.decodeFrame(FrameContext.CONTROL, Direction.TO_SERVER, subBytes, 0, subBytes.length));
+        assertTrue(decodedSub.on);
+        assertEquals(500, decodedSub.periodMs);
         assertTrue(FrameContext.CONTROL.allows(MessageType.REQUEST_STORAGE));
         assertTrue(FrameContext.BULK.allows(MessageType.STORAGE));
         assertFalse(FrameContext.CONTROL.allows(MessageType.STORAGE));

@@ -2129,6 +2129,12 @@ Item {
                     onTriggered: DeviceManager.setPhoneStatus(overlay.serial, !overlay.phoneStatusOn)
                 }
                 MenuItem {
+                    objectName: "deviceStatsItem"
+                    iconName: "activity"
+                    text: qsTr("Device stats…")
+                    onTriggered: DeviceManager.showDeviceStats(overlay.serial)
+                }
+                MenuItem {
                     objectName: "tasksInMore"
                     visible: overlay.hiddenByTier("tasks", floatingToolbar.compact, floatingToolbar.tight)
                     iconName: "bot"

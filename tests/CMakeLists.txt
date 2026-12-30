@@ -628,6 +628,7 @@ if(GS_BUILD_APP)
             unit/app/OfflineNetworkTests.cpp
             unit/app/PhoneFilesTests.cpp
             unit/app/PhoneStatusTests.cpp
+            unit/app/PhoneTelemetryTests.cpp
             unit/app/ProblemTextTests.cpp
             unit/app/ProfileEditorTests.cpp
             unit/app/ProfileEditSessionTests.cpp
@@ -942,6 +943,8 @@ if(GS_BUILD_APP)
             "${PROJECT_SOURCE_DIR}/src/app/PhoneFiles.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneStatus.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneStatus.h"
+            "${PROJECT_SOURCE_DIR}/src/app/PhoneTelemetry.cpp"
+            "${PROJECT_SOURCE_DIR}/src/app/PhoneTelemetry.h"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneVendors.cpp"
             "${PROJECT_SOURCE_DIR}/src/app/PhoneVendors.h"
             "${PROJECT_SOURCE_DIR}/src/app/PictureZoom.cpp"

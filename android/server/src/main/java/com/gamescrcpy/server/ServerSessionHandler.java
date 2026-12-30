@@ -35,6 +35,7 @@ import com.gamescrcpy.protocol.Messages.SetVideoPriority;
 import com.gamescrcpy.protocol.Messages.StartApp;
 import com.gamescrcpy.protocol.Messages.StartHome;
 import com.gamescrcpy.protocol.Messages.SubscribeStatus;
+import com.gamescrcpy.protocol.Messages.SubscribeTelemetry;
 import com.gamescrcpy.protocol.Messages.SystemPanel;
 import com.gamescrcpy.protocol.Messages.Text;
 import com.gamescrcpy.protocol.Messages.TouchFrame;
@@ -49,6 +50,7 @@ import com.gamescrcpy.server.device.AppService;
 import com.gamescrcpy.server.device.BulkRequests;
 import com.gamescrcpy.server.device.ClipboardSync;
 import com.gamescrcpy.server.device.DeviceStatusSampler;
+import com.gamescrcpy.server.device.DeviceTelemetrySampler;
 import com.gamescrcpy.server.device.ForegroundTracker;
 import com.gamescrcpy.server.device.MissingParts;
 import com.gamescrcpy.server.device.OrientationLock;
@@ -89,6 +91,7 @@ import com.gamescrcpy.server.wrappers.ScreenStateWatcher;
 import com.gamescrcpy.server.wrappers.Screenshots;
 import com.gamescrcpy.server.wrappers.StatusBar;
 import com.gamescrcpy.server.wrappers.SystemSettings;
+import com.gamescrcpy.server.wrappers.TelemetrySources;
 import com.gamescrcpy.server.wrappers.Volumes;
 import java.util.HashMap;
 import java.util.List;
@@ -117,6 +120,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
     private final ScreenshotService screenshots;
     private final StorageService storage;
     private final DeviceStatusSampler status;
+    private final DeviceTelemetrySampler telemetry;
     private final SystemPanels panels;
     private final Map<Integer, DisplaySnapshot> reported = new HashMap<>();
     private DisplayWatcher watcher;
@@ -258,6 +262,17 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
         final DeviceStatusSampler.Battery batteryReading = batteryBroadcast();
         this.status = new DeviceStatusSampler(batteryReading != null ? batteryReading : () -> null,
                 DeviceStatusSampler::readProcStat, this::send);
+        this.telemetry = new DeviceTelemetrySampler(
+                batteryReading != null ? batteryReading : () -> null,
+                DeviceStatusSampler::readProcStat,
+                TelemetrySources.createPowerReader(),
+                TelemetrySources.createThermalReader(),
+                TelemetrySources.createCpuFreqReader(),
+                TelemetrySources::readMemInfo,
+                TelemetrySources::readNetDev,
+                TelemetrySources.createPeakRefreshReader(),
+                () -> System.nanoTime() / 1_000_000L,
+                this::send);
         SystemPanels.Platform statusBar;
         try {
             statusBar = StatusBar.create();
@@ -307,6 +322,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             capabilities |= Constants.CAPABILITY_STORAGE;
         }
         capabilities |= Constants.CAPABILITY_DEVICE_STATUS;
+        capabilities |= Constants.CAPABILITY_DEVICE_TELEMETRY;
         return capabilities;
     }
 
@@ -522,6 +538,8 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             }
         } else if (message instanceof SubscribeStatus subscribe) {
             status.subscribe(subscribe.on, subscribe.periodMs);
+        } else if (message instanceof SubscribeTelemetry subscribe) {
+            telemetry.subscribe(subscribe.on, subscribe.periodMs);
         } else if (message instanceof SystemPanel panel) {
             panels.handle(panel);
         } else {
@@ -542,6 +560,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             awake.restore();
         }
         status.stop();
+        telemetry.stop();
         control.detach();
         video.connectionLost();
         audio.connectionLost();
@@ -656,6 +675,7 @@ final class ServerSessionHandler implements SessionServer.SessionHandler {
             storage.close();
         }
         status.close();
+        telemetry.close();
         bulkRequests.close();
         video.close();
     }

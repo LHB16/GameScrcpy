@@ -26,6 +26,7 @@ qt_add_qml_module(GameScrcpy
         qml/AccentSetting.qml
         qml/AdbConsoleWindow.qml
         qml/ActionWheelView.qml
+        qml/DeviceStatsWindow.qml
         qml/AiCorner.qml
         qml/AiDisclosureDialog.qml
         qml/AiModelPicker.qml
@@ -470,6 +471,8 @@ qt_add_qml_module(GameScrcpy
         PhoneFiles.h
         PhoneStatus.cpp
         PhoneStatus.h
+        PhoneTelemetry.cpp
+        PhoneTelemetry.h
         PhoneVendors.cpp
         PhoneVendors.h
         PictureTouch.cpp

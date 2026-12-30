@@ -56,6 +56,7 @@ enum class MessageType : std::uint16_t {
     SubscribeStatus = 0x030B,
     StartHome = 0x030C,
     RequestStorage = 0x030D,
+    SubscribeTelemetry = 0x030E,
 
     Ping = 0x0401,
     Goodbye = 0x0402,
@@ -69,6 +70,7 @@ enum class MessageType : std::uint16_t {
     ForegroundAppChanged = 0x8304,
     DeviceStatus = 0x8305,
     ScreenState = 0x8306,
+    DeviceTelemetry = 0x8307,
     Pong = 0x8401,
     ServerGoodbye = 0x8402,
     Notice = 0x8403,
@@ -206,7 +208,7 @@ struct ClientHello {
 struct Welcome {
     static constexpr MessageType kType = MessageType::Welcome;
     static constexpr std::string_view kName = "Welcome";
-    static constexpr std::uint32_t kCapabilityMask = 0xFFFF;
+    static constexpr std::uint32_t kCapabilityMask = 0x1FFFF;
     static constexpr std::uint32_t kClipboard = 1u << 0;
     static constexpr std::uint32_t kText = 1u << 1;
     static constexpr std::uint32_t kUhid = 1u << 2;
@@ -223,6 +225,7 @@ struct Welcome {
     static constexpr std::uint32_t kScreenState = 1u << 13;
     static constexpr std::uint32_t kInput = 1u << 14;
     static constexpr std::uint32_t kStorage = 1u << 15;
+    static constexpr std::uint32_t kDeviceTelemetry = 1u << 16;
 
     std::string serverVersion;
     std::string manufacturer;
@@ -868,6 +871,25 @@ struct SubscribeStatus {
     friend bool operator==(const SubscribeStatus&, const SubscribeStatus&) = default;
 };
 
+struct SubscribeTelemetry {
+    static constexpr MessageType kType = MessageType::SubscribeTelemetry;
+    static constexpr std::string_view kName = "SubscribeTelemetry";
+    static constexpr std::uint16_t kMinPeriodMs = 500;
+    static constexpr std::uint16_t kMaxPeriodMs = 60000;
+
+    bool on = false;
+    std::uint16_t periodMs = kMinPeriodMs;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.boolean("on", m.on);
+        v.u16Range("periodMs", m.periodMs, kMinPeriodMs, kMaxPeriodMs);
+    }
+
+    friend bool operator==(const SubscribeTelemetry&, const SubscribeTelemetry&) = default;
+};
+
 struct StartHome {
     static constexpr MessageType kType = MessageType::StartHome;
     static constexpr std::string_view kName = "StartHome";
@@ -1115,6 +1137,70 @@ struct ScreenState {
     }
 
     friend bool operator==(const ScreenState&, const ScreenState&) = default;
+};
+
+struct DeviceTelemetry {
+    static constexpr MessageType kType = MessageType::DeviceTelemetry;
+    static constexpr std::string_view kName = "DeviceTelemetry";
+    static constexpr std::uint8_t kMaxBattery = 100;
+    static constexpr std::uint8_t kUnknownBattery = 255;
+    static constexpr std::int16_t kUnknownTemperature = std::numeric_limits<std::int16_t>::min();
+    static constexpr std::int64_t kUnknownCurrent = std::numeric_limits<std::int64_t>::min();
+    static constexpr std::uint32_t kUnknownVoltage = 0;
+    static constexpr std::uint16_t kMaxCpu = 1000;
+    static constexpr std::uint16_t kUnknownCpu = 65535;
+    static constexpr std::uint32_t kUnknownFreqKhz = 0;
+    static constexpr std::uint64_t kUnknownRamKb = 0;
+    static constexpr std::uint32_t kUnknownRefreshMilliHz = 0;
+    static constexpr std::uint32_t kUnknownNetRate = std::numeric_limits<std::uint32_t>::max();
+
+    std::uint8_t batteryPercent = kUnknownBattery;
+    bool charging = false;
+    std::int16_t batteryTempDeciC = kUnknownTemperature;
+    std::int64_t batteryCurrentMicroA = kUnknownCurrent;
+    std::uint32_t batteryVoltageMv = kUnknownVoltage;
+    std::int16_t cpuTempDeciC = kUnknownTemperature;
+    std::int16_t gpuTempDeciC = kUnknownTemperature;
+    std::int16_t skinTempDeciC = kUnknownTemperature;
+    std::uint16_t cpuPermille = kUnknownCpu;
+    std::uint32_t cpuFreqKhz = kUnknownFreqKhz;
+    std::uint32_t cpuAvgFreqKhz = kUnknownFreqKhz;
+    std::uint64_t ramTotalKb = kUnknownRamKb;
+    std::uint64_t ramUsedKb = kUnknownRamKb;
+    std::uint32_t peakRefreshMilliHz = kUnknownRefreshMilliHz;
+    std::uint32_t netRxBytesPerSec = kUnknownNetRate;
+    std::uint32_t netTxBytesPerSec = kUnknownNetRate;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.u8("batteryPercent", m.batteryPercent);
+        v.boolean("charging", m.charging);
+        v.i16("batteryTempDeciC", m.batteryTempDeciC);
+        v.i64("batteryCurrentMicroA", m.batteryCurrentMicroA);
+        v.u32("batteryVoltageMv", m.batteryVoltageMv);
+        v.i16("cpuTempDeciC", m.cpuTempDeciC);
+        v.i16("gpuTempDeciC", m.gpuTempDeciC);
+        v.i16("skinTempDeciC", m.skinTempDeciC);
+        v.u16("cpuPermille", m.cpuPermille);
+        v.u32("cpuFreqKhz", m.cpuFreqKhz);
+        v.u32("cpuAvgFreqKhz", m.cpuAvgFreqKhz);
+        v.u64("ramTotalKb", m.ramTotalKb);
+        v.u64("ramUsedKb", m.ramUsedKb);
+        v.u32("peakRefreshMilliHz", m.peakRefreshMilliHz);
+        v.u32("netRxBytesPerSec", m.netRxBytesPerSec);
+        v.u32("netTxBytesPerSec", m.netTxBytesPerSec);
+    }
+
+    static bool isValid(const DeviceTelemetry& m) noexcept
+    {
+        const bool batteryOk = m.batteryPercent <= kMaxBattery || m.batteryPercent == kUnknownBattery;
+        const bool cpuOk = m.cpuPermille <= kMaxCpu || m.cpuPermille == kUnknownCpu;
+        const bool ramOk = m.ramTotalKb == kUnknownRamKb ? m.ramUsedKb == 0 : m.ramUsedKb <= m.ramTotalKb;
+        return batteryOk && cpuOk && ramOk;
+    }
+
+    friend bool operator==(const DeviceTelemetry&, const DeviceTelemetry&) = default;
 };
 
 struct Pong {

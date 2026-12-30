@@ -101,6 +101,10 @@ QtObject {
     final readonly property int consoleWindowHeight: 600
     final readonly property int consoleWindowMinWidth: 640
     final readonly property int consoleWindowMinHeight: 400
+    final readonly property int statsWindowWidth: 780
+    final readonly property int statsWindowHeight: 560
+    final readonly property int statsWindowMinWidth: 520
+    final readonly property int statsWindowMinHeight: 400
     final readonly property int consoleLine: 22
     final readonly property int consoleTag: 160
     final readonly property int aiConversationRow: 46

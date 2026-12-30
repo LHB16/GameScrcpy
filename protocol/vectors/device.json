@@ -379,6 +379,28 @@
       "hex": "030b0000000301ea60"
     },
     {
+      "name": "subscribe-telemetry-on",
+      "message": "SubscribeTelemetry",
+      "channel": "control",
+      "direction": "toServer",
+      "fields": {
+        "on": true,
+        "periodMs": 500
+      },
+      "hex": "030e000000030101f4"
+    },
+    {
+      "name": "subscribe-telemetry-off",
+      "message": "SubscribeTelemetry",
+      "channel": "control",
+      "direction": "toServer",
+      "fields": {
+        "on": false,
+        "periodMs": 2000
+      },
+      "hex": "030e000000030007d0"
+    },
+    {
       "name": "start-home",
       "message": "StartHome",
       "channel": "control",

@@ -30,6 +30,8 @@ STATUS_PERIOD_MAX = 60000
 UNKNOWN_BATTERY = 255
 UNKNOWN_TEMPERATURE = -32768
 UNKNOWN_CPU = 65535
+UNKNOWN_CURRENT = -2**63
+UNKNOWN_NET_RATE = 0xFFFFFFFF
 
 TOUCH_ACTION = ["down", "up", "move", "cancel"]
 KEY_ACTION = ["down", "up"]
@@ -188,7 +190,7 @@ def _welcome(w: Writer, f: dict) -> None:
     for e in f["encoders"]:
         encode_encoder(w, e)
     w.u8(enum_value(AUDIO_STATUS, f["audioStatus"]))
-    assert f["capabilities"] < (1 << 16)
+    assert f["capabilities"] < (1 << 17)
     w.u32(f["capabilities"])
     w.boolean(f["resumed"])
 
@@ -419,6 +421,13 @@ def _subscribe_status(w: Writer, f: dict) -> None:
     w.u16(f["periodMs"])
 
 
+@message("SubscribeTelemetry", 0x030E, "control")
+def _subscribe_telemetry(w: Writer, f: dict) -> None:
+    assert STATUS_PERIOD_MIN <= f["periodMs"] <= STATUS_PERIOD_MAX
+    w.boolean(f["on"])
+    w.u16(f["periodMs"])
+
+
 @message("StartHome", 0x030C, "control")
 def _start_home(w: Writer, f: dict) -> None:
     pass
@@ -504,6 +513,31 @@ def _device_status(w: Writer, f: dict) -> None:
 @message("ScreenState", 0x8306, "control")
 def _screen_state(w: Writer, f: dict) -> None:
     w.u8((1 if f["awake"] else 0) | (2 if f["displayOff"] else 0))
+
+
+@message("DeviceTelemetry", 0x8307, "control")
+def _device_telemetry(w: Writer, f: dict) -> None:
+    assert 0 <= f["batteryPercent"] <= 100 or f["batteryPercent"] == UNKNOWN_BATTERY
+    assert 0 <= f["cpuPermille"] <= 1000 or f["cpuPermille"] == UNKNOWN_CPU
+    ram_total = int(f["ramTotalKb"])
+    ram_used = int(f["ramUsedKb"])
+    assert (ram_total == 0 and ram_used == 0) or (0 <= ram_used <= ram_total)
+    w.u8(f["batteryPercent"])
+    w.boolean(f["charging"])
+    w.i16(f["batteryTempDeciC"])
+    w.i64(int(f["batteryCurrentMicroA"]))
+    w.u32(f["batteryVoltageMv"])
+    w.i16(f["cpuTempDeciC"])
+    w.i16(f["gpuTempDeciC"])
+    w.i16(f["skinTempDeciC"])
+    w.u16(f["cpuPermille"])
+    w.u32(f["cpuFreqKhz"])
+    w.u32(f["cpuAvgFreqKhz"])
+    w.u64(ram_total)
+    w.u64(ram_used)
+    w.u32(f["peakRefreshMilliHz"])
+    w.u32(f["netRxBytesPerSec"])
+    w.u32(f["netTxBytesPerSec"])
 
 
 @message("Pong", 0x8401, "control")
@@ -1023,6 +1057,8 @@ def device_vectors() -> list[dict]:
         ok("subscribe-status-off", "SubscribeStatus", {"on": False, "periodMs": 2000}),
         ok("subscribe-status-fastest", "SubscribeStatus", {"on": True, "periodMs": STATUS_PERIOD_MIN}),
         ok("subscribe-status-slowest", "SubscribeStatus", {"on": True, "periodMs": STATUS_PERIOD_MAX}),
+        ok("subscribe-telemetry-on", "SubscribeTelemetry", {"on": True, "periodMs": STATUS_PERIOD_MIN}),
+        ok("subscribe-telemetry-off", "SubscribeTelemetry", {"on": False, "periodMs": 2000}),
         ok("start-home", "StartHome", {}),
         ok("request-storage-typical", "RequestStorage", {"requestId": 1}),
         ok("request-storage-max", "RequestStorage", {"requestId": 0xFFFFFFFF}),
@@ -1100,6 +1136,28 @@ def event_vectors() -> list[dict]:
         ok("screen-state-asleep", "ScreenState", {"awake": False, "displayOff": False}),
         ok("screen-state-awake-display-off", "ScreenState", {"awake": True, "displayOff": True}),
         ok("screen-state-asleep-display-off", "ScreenState", {"awake": False, "displayOff": True}),
+        ok("device-telemetry-typical", "DeviceTelemetry", {
+            "batteryPercent": 78, "charging": True, "batteryTempDeciC": 362,
+            "batteryCurrentMicroA": "2450000", "batteryVoltageMv": 4180,
+            "cpuTempDeciC": 540, "gpuTempDeciC": 495, "skinTempDeciC": 385,
+            "cpuPermille": 412, "cpuFreqKhz": 2840000, "cpuAvgFreqKhz": 1720000,
+            "ramTotalKb": "12000000", "ramUsedKb": "6400000",
+            "peakRefreshMilliHz": 120000, "netRxBytesPerSec": 512000, "netTxBytesPerSec": 96000}),
+        ok("device-telemetry-unknown", "DeviceTelemetry", {
+            "batteryPercent": UNKNOWN_BATTERY, "charging": False, "batteryTempDeciC": UNKNOWN_TEMPERATURE,
+            "batteryCurrentMicroA": str(UNKNOWN_CURRENT), "batteryVoltageMv": 0,
+            "cpuTempDeciC": UNKNOWN_TEMPERATURE, "gpuTempDeciC": UNKNOWN_TEMPERATURE,
+            "skinTempDeciC": UNKNOWN_TEMPERATURE, "cpuPermille": UNKNOWN_CPU,
+            "cpuFreqKhz": 0, "cpuAvgFreqKhz": 0, "ramTotalKb": "0", "ramUsedKb": "0",
+            "peakRefreshMilliHz": 0, "netRxBytesPerSec": UNKNOWN_NET_RATE,
+            "netTxBytesPerSec": UNKNOWN_NET_RATE}),
+        ok("device-telemetry-extremes", "DeviceTelemetry", {
+            "batteryPercent": 100, "charging": False, "batteryTempDeciC": 32767,
+            "batteryCurrentMicroA": str(-1500000), "batteryVoltageMv": 0xFFFFFFFF,
+            "cpuTempDeciC": -125, "gpuTempDeciC": 32767, "skinTempDeciC": -32767,
+            "cpuPermille": 1000, "cpuFreqKhz": 0xFFFFFFFF, "cpuAvgFreqKhz": 0xFFFFFFFF,
+            "ramTotalKb": str(2**64 - 1), "ramUsedKb": str(2**64 - 1),
+            "peakRefreshMilliHz": 0xFFFFFFFF, "netRxBytesPerSec": 0, "netTxBytesPerSec": 0}),
         ok("pong-typical", "Pong", {"nonce": 1, "clientTimeUs": "1000",
                                     "serverTimeUs": "123456789"}),
         ok("pong-zero", "Pong", {"nonce": 0, "clientTimeUs": "0", "serverTimeUs": "0"}),
@@ -1464,7 +1522,7 @@ def malformed_vectors() -> list[dict]:
     welcome_17 = (b"\x00" * 4 + struct.pack(">H", 28) + b"\x00" + struct.pack(">B", 17)
                   + b"\x00" * 15)
     welcome_reserved = (b"\x00" * 4 + struct.pack(">H", 28) + b"\x00" + b"\x00" + b"\x00"
-                        + b"\x00" + struct.pack(">I", 1 << 16))
+                        + b"\x00" + struct.pack(">I", 1 << 17))
     app_entry_reserved = struct.pack(">IHB", 1, 1, 0) + struct.pack(">BQB", 0, 1, 0x08)
     video_session = struct.pack(">BHHIHHBHHHH", 1, 1080, 2400, 0, 1080, 2400, 0, 0, 0, 0, 0)
     return [
@@ -1518,6 +1576,29 @@ def malformed_vectors() -> list[dict]:
             raw_frame(0x030B, struct.pack(">BH", 2, 2000))),
         bad("subscribe-status-truncated", "control", "toServer", "Truncated",
             raw_frame(0x030B, b"\x01\x07")),
+        bad("subscribe-telemetry-period-too-short", "control", "toServer", "OutOfRange",
+            raw_frame(0x030E, struct.pack(">BH", 1, STATUS_PERIOD_MIN - 1))),
+        bad("subscribe-telemetry-period-too-long", "control", "toServer", "OutOfRange",
+            raw_frame(0x030E, struct.pack(">BH", 1, STATUS_PERIOD_MAX + 1))),
+        bad("subscribe-telemetry-on-bulk", "bulk", "toServer", "UnexpectedType",
+            raw_frame(0x030E, struct.pack(">BH", 1, 500))),
+        bad("device-telemetry-battery-out-of-range", "control", "toClient", "OutOfRange",
+            raw_frame(0x8307, struct.pack(">BBhqIhhhHIIQQIII", 101, 0, 360, 0, 4100, 500, 450, 370,
+                                          250, 2000000, 1500000, 8000000, 4000000, 120000, 0, 0))),
+        bad("device-telemetry-cpu-out-of-range", "control", "toClient", "OutOfRange",
+            raw_frame(0x8307, struct.pack(">BBhqIhhhHIIQQIII", 80, 0, 360, 0, 4100, 500, 450, 370,
+                                          1001, 2000000, 1500000, 8000000, 4000000, 120000, 0, 0))),
+        bad("device-telemetry-ram-used-exceeds-total", "control", "toClient", "OutOfRange",
+            raw_frame(0x8307, struct.pack(">BBhqIhhhHIIQQIII", 80, 0, 360, 0, 4100, 500, 450, 370,
+                                          250, 2000000, 1500000, 8000000, 8000001, 120000, 0, 0))),
+        bad("device-telemetry-ram-used-without-total", "control", "toClient", "OutOfRange",
+            raw_frame(0x8307, struct.pack(">BBhqIhhhHIIQQIII", 80, 0, 360, 0, 4100, 500, 450, 370,
+                                          250, 2000000, 1500000, 0, 1, 120000, 0, 0))),
+        bad("device-telemetry-truncated", "control", "toClient", "Truncated",
+            raw_frame(0x8307, b"\x50\x00")),
+        bad("device-telemetry-trailing", "control", "toClient", "TrailingBytes",
+            raw_frame(0x8307, struct.pack(">BBhqIhhhHIIQQIIIB", 80, 0, 360, 0, 4100, 500, 450, 370,
+                                          250, 2000000, 1500000, 8000000, 4000000, 120000, 0, 0, 0))),
         bad("device-status-battery-out-of-range", "control", "toClient", "OutOfRange",
             raw_frame(0x8305, struct.pack(">BBhH", 101, 0, 365, 230))),
         bad("device-status-battery-below-unknown", "control", "toClient", "OutOfRange",

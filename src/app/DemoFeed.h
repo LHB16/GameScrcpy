@@ -63,6 +63,8 @@ public:
     [[nodiscard]] std::uint16_t frameHeight() const noexcept { return m_frameHeight; }
     [[nodiscard]] protocol::DeviceStatus status() const;
     [[nodiscard]] static protocol::DeviceStatus fakeStatus(std::chrono::milliseconds elapsed);
+    [[nodiscard]] protocol::DeviceTelemetry telemetry() const;
+    [[nodiscard]] static protocol::DeviceTelemetry fakeTelemetry(std::chrono::milliseconds elapsed);
 
 private:
     [[nodiscard]] QString load();

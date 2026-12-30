@@ -10486,6 +10486,10 @@
 <context>
     <name>DeviceCard</name>
     <message>
+        <source>Device stats…</source>
+        <translation>设备统计…</translation>
+    </message>
+    <message>
         <source>fps</source>
         <translation>fps</translation>
     </message>
@@ -17538,6 +17542,10 @@
 <context>
     <name>MirrorOverlay</name>
     <message>
+        <source>Device stats…</source>
+        <translation>设备统计…</translation>
+    </message>
+    <message>
         <source>Unpin the toolbar</source>
         <translation>取消固定工具栏</translation>
     </message>
@@ -18562,6 +18570,129 @@
     </message>
 </context>
 <context>
+    <name>DeviceStatsWindow</name>
+    <message>
+        <source>Device stats · %1</source>
+        <translation>设备统计 · %1</translation>
+    </message>
+    <message>
+        <source>Offline</source>
+        <translation>离线</translation>
+    </message>
+    <message>
+        <source>Paused</source>
+        <translation>已暂停</translation>
+    </message>
+    <message>
+        <source>Live</source>
+        <translation>实时</translation>
+    </message>
+    <message>
+        <source>No active app reported</source>
+        <translation>未报告当前应用</translation>
+    </message>
+    <message>
+        <source>Game</source>
+        <translation>游戏</translation>
+    </message>
+    <message>
+        <source>Pinned</source>
+        <translation>已置顶</translation>
+    </message>
+    <message>
+        <source>Pin</source>
+        <translation>置顶</translation>
+    </message>
+    <message>
+        <source>Resume</source>
+        <translation>继续</translation>
+    </message>
+    <message>
+        <source>Pause</source>
+        <translation>暂停</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>清除</translation>
+    </message>
+    <message>
+        <source>Stream FPS</source>
+        <translation>串流帧率</translation>
+    </message>
+    <message>
+        <source>fps</source>
+        <translation>fps</translation>
+    </message>
+    <message>
+        <source>Bitrate</source>
+        <translation>码率</translation>
+    </message>
+    <message>
+        <source>Mb/s</source>
+        <translation>Mb/s</translation>
+    </message>
+    <message>
+        <source>Latency</source>
+        <translation>延迟</translation>
+    </message>
+    <message>
+        <source>ms</source>
+        <translation>ms</translation>
+    </message>
+    <message>
+        <source>CPU load</source>
+        <translation>CPU 占用</translation>
+    </message>
+    <message>
+        <source>All cores</source>
+        <translation>全部核心</translation>
+    </message>
+    <message>
+        <source>CPU clock</source>
+        <translation>CPU 频率</translation>
+    </message>
+    <message>
+        <source>GHz</source>
+        <translation>GHz</translation>
+    </message>
+    <message>
+        <source>RAM</source>
+        <translation>内存</translation>
+    </message>
+    <message>
+        <source>Battery &amp; charge</source>
+        <translation>电池与充电</translation>
+    </message>
+    <message>
+        <source>Temperature</source>
+        <translation>温度</translation>
+    </message>
+    <message>
+        <source>Refresh rate</source>
+        <translation>刷新率</translation>
+    </message>
+    <message>
+        <source>Hz</source>
+        <translation>Hz</translation>
+    </message>
+    <message>
+        <source>Phone network</source>
+        <translation>手机网络</translation>
+    </message>
+    <message>
+        <source>KB/s</source>
+        <translation>KB/s</translation>
+    </message>
+    <message>
+        <source>Last 60 s · sampled every 500 ms (%1 / 120)</source>
+        <translation>最近 60 秒 · 每 500 ms 采样 (%1 / 120)</translation>
+    </message>
+    <message>
+        <source>Extended phone telemetry is unavailable on this connection</source>
+        <translation>当前连接不支持扩展设备遥测</translation>
+    </message>
+</context>
+<context>
     <name>PhoneStatus</name>
     <message>
         <source>%1%</source>
@@ -18578,6 +18709,121 @@
     <message>
         <source>CPU %1%</source>
         <translation>CPU %1%</translation>
+    </message>
+</context>
+<context>
+    <name>PhoneTelemetry</name>
+    <message>
+        <source>Repeated %1 fps</source>
+        <translation>重复帧 %1 fps</translation>
+    </message>
+    <message>
+        <source>Stream frame rate</source>
+        <translation>串流帧率</translation>
+    </message>
+    <message>
+        <source>Video stream</source>
+        <translation>视频流</translation>
+    </message>
+    <message>
+        <source>Enc %1</source>
+        <translation>编码 %1</translation>
+    </message>
+    <message>
+        <source>Dec %1</source>
+        <translation>解码 %1</translation>
+    </message>
+    <message>
+        <source>Net %1</source>
+        <translation>网络 %1</translation>
+    </message>
+    <message>
+        <source>RTT %1</source>
+        <translation>往返 %1</translation>
+    </message>
+    <message>
+        <source>Capture to display (ms)</source>
+        <translation>采集到显示 (ms)</translation>
+    </message>
+    <message>
+        <source>Peak %1 Hz</source>
+        <translation>峰值 %1 Hz</translation>
+    </message>
+    <message>
+        <source>Display refresh</source>
+        <translation>屏幕刷新率</translation>
+    </message>
+    <message>
+        <source>Avg %1 GHz</source>
+        <translation>平均 %1 GHz</translation>
+    </message>
+    <message>
+        <source>Peak core clock</source>
+        <translation>核心峰值频率</translation>
+    </message>
+    <message>
+        <source>Unavailable on this phone</source>
+        <translation>此手机不可用</translation>
+    </message>
+    <message>
+        <source>Charging</source>
+        <translation>充电中</translation>
+    </message>
+    <message>
+        <source>%1 mA</source>
+        <translation>%1 mA</translation>
+    </message>
+    <message>
+        <source>%1 mV</source>
+        <translation>%1 mV</translation>
+    </message>
+    <message>
+        <source>Battery level</source>
+        <translation>电池电量</translation>
+    </message>
+    <message>
+        <source>Bat %1</source>
+        <translation>电池 %1</translation>
+    </message>
+    <message>
+        <source>CPU %1</source>
+        <translation>CPU %1</translation>
+    </message>
+    <message>
+        <source>GPU %1</source>
+        <translation>GPU %1</translation>
+    </message>
+    <message>
+        <source>Skin %1</source>
+        <translation>机身 %1</translation>
+    </message>
+    <message>
+        <source>Battery / CPU / GPU / Skin</source>
+        <translation>电池 / CPU / GPU / 机身</translation>
+    </message>
+    <message>
+        <source>MB/s</source>
+        <translation>MB/s</translation>
+    </message>
+    <message>
+        <source>KB/s</source>
+        <translation>KB/s</translation>
+    </message>
+    <message>
+        <source>↓ %1 · ↑ %2</source>
+        <translation>↓ %1 · ↑ %2</translation>
+    </message>
+    <message>
+        <source>Waiting for next sample</source>
+        <translation>等待下次采样</translation>
+    </message>
+    <message>
+        <source>Waiting for device</source>
+        <translation>等待设备</translation>
+    </message>
+    <message>
+        <source>Unavailable</source>
+        <translation>不可用</translation>
     </message>
 </context>
 <context>

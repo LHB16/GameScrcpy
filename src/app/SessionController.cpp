@@ -351,6 +351,7 @@ public:
                 controller->applyScreen();
                 controller->applyOrientation();
                 controller->applyStatus();
+                controller->applyTelemetry();
                 controller->applyLaunch();
                 controller->applyMouse();
                 controller->applyShowTouches();
@@ -488,6 +489,14 @@ public:
             QMetaObject::invokeMethod(&m_controller, [controller = &m_controller, reported = *status] {
                 if (controller->m_statusReports) {
                     emit controller->deviceStatusArrived(reported);
+                }
+            }, Qt::QueuedConnection);
+            return;
+        }
+        if (const auto* telemetry = std::get_if<protocol::DeviceTelemetry>(&message)) {
+            QMetaObject::invokeMethod(&m_controller, [controller = &m_controller, reported = *telemetry] {
+                if (controller->m_telemetryReports) {
+                    emit controller->deviceTelemetryArrived(reported);
                 }
             }, Qt::QueuedConnection);
             return;
@@ -1728,10 +1737,26 @@ void SessionController::setStatusReports(bool on)
     sendStatus();
 }
 
+void SessionController::setTelemetryReports(bool on)
+{
+    if (on == m_telemetryReports) {
+        return;
+    }
+    m_telemetryReports = on;
+    sendTelemetry();
+}
+
 void SessionController::applyStatus()
 {
     if (m_statusReports) {
         sendStatus();
+    }
+}
+
+void SessionController::applyTelemetry()
+{
+    if (m_telemetryReports) {
+        sendTelemetry();
     }
 }
 
@@ -1752,6 +1777,17 @@ void SessionController::sendStatus()
         protocol::SubscribeStatus subscribe;
         subscribe.on = m_statusReports;
         subscribe.periodMs = kStatusPeriodMs;
+        m_session->send(subscribe);
+    }
+}
+
+void SessionController::sendTelemetry()
+{
+    if (m_session && m_phase == session::SessionPhase::Streaming &&
+        (m_capabilities & protocol::Welcome::kDeviceTelemetry) != 0) {
+        protocol::SubscribeTelemetry subscribe;
+        subscribe.on = m_telemetryReports;
+        subscribe.periodMs = kTelemetryPeriodMs;
         m_session->send(subscribe);
     }
 }

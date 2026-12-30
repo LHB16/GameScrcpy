@@ -226,6 +226,37 @@ protocol::DeviceStatus DemoFeed::fakeStatus(std::chrono::milliseconds elapsed)
     return status;
 }
 
+protocol::DeviceTelemetry DemoFeed::telemetry() const
+{
+    return fakeTelemetry(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - m_statusStart));
+}
+
+protocol::DeviceTelemetry DemoFeed::fakeTelemetry(std::chrono::milliseconds elapsed)
+{
+    const protocol::DeviceStatus base = fakeStatus(elapsed);
+    const auto tick = static_cast<std::uint64_t>(std::max(elapsed, std::chrono::milliseconds::zero()) /
+                                                 std::chrono::milliseconds(500));
+    protocol::DeviceTelemetry out;
+    out.batteryPercent = base.batteryPercent;
+    out.charging = base.charging;
+    out.batteryTempDeciC = base.temperatureDeciC;
+    out.batteryCurrentMicroA = base.charging ? 2'400'000 + static_cast<std::int64_t>((tick % 5) * 120'000)
+                                             : -1'150'000 - static_cast<std::int64_t>((tick % 4) * 90'000);
+    out.batteryVoltageMv = base.charging ? 4220U : 3980U;
+    out.cpuPermille = base.cpuPermille;
+    out.cpuFreqKhz = 1'950'000U + static_cast<std::uint32_t>((tick % 8) * 140'000U);
+    out.cpuAvgFreqKhz = 1'180'000U + static_cast<std::uint32_t>((tick % 6) * 110'000U);
+    out.cpuTempDeciC = static_cast<std::int16_t>(base.temperatureDeciC + 160 + static_cast<int>(tick % 6) * 8);
+    out.gpuTempDeciC = static_cast<std::int16_t>(base.temperatureDeciC + 120 + static_cast<int>(tick % 5) * 6);
+    out.skinTempDeciC = static_cast<std::int16_t>(base.temperatureDeciC + 18 + static_cast<int>(tick % 4) * 3);
+    out.ramTotalKb = 12'000'000ULL;
+    out.ramUsedKb = 6'400'000ULL + (tick % 10) * 110'000ULL;
+    out.peakRefreshMilliHz = 120'000U;
+    out.netRxBytesPerSec = 420'000U + static_cast<std::uint32_t>((tick % 7) * 185'000U);
+    out.netTxBytesPerSec = 95'000U + static_cast<std::uint32_t>((tick % 5) * 42'000U);
+    return out;
+}
+
 QString DemoFeed::load()
 {
     const QString name = QString::fromStdWString(m_recording.wstring());

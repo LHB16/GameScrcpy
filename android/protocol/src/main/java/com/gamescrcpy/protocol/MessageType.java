@@ -41,6 +41,7 @@ public enum MessageType {
     SUBSCRIBE_STATUS(0x030B, "SubscribeStatus", Messages.SubscribeStatus::new),
     START_HOME(0x030C, "StartHome", Messages.StartHome::new),
     REQUEST_STORAGE(0x030D, "RequestStorage", Messages.RequestStorage::new),
+    SUBSCRIBE_TELEMETRY(0x030E, "SubscribeTelemetry", Messages.SubscribeTelemetry::new),
 
     PING(0x0401, "Ping", Messages.Ping::new),
     GOODBYE(0x0402, "Goodbye", Messages.Goodbye::new),
@@ -68,6 +69,7 @@ public enum MessageType {
     FOREGROUND_APP_CHANGED(0x8304, "ForegroundAppChanged", Messages.ForegroundAppChanged::new),
     DEVICE_STATUS(0x8305, "DeviceStatus", Messages.DeviceStatus::new),
     SCREEN_STATE(0x8306, "ScreenState", Messages.ScreenState::new),
+    DEVICE_TELEMETRY(0x8307, "DeviceTelemetry", Messages.DeviceTelemetry::new),
     PONG(0x8401, "Pong", Messages.Pong::new),
     SERVER_GOODBYE(0x8402, "ServerGoodbye", Messages.ServerGoodbye::new),
     NOTICE(0x8403, "Notice", Messages.Notice::new),

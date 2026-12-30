@@ -126,7 +126,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 6. 负载不足 `length` 字节 → `Truncated`
 7. 按字段顺序解码负载（见下）
 8. 负载有剩余字节 → `TrailingBytes`
-9. 消息级约束不满足 → `OutOfRange`（`TouchFrame`：同一帧内 `pointerId` 重复；`DeviceStatus`：`batteryPercent` 不在 0–100 且不是 255，或 `cpuPermille` 不在 0–1000 且不是 65535；`ScreenshotChunk`：`index` 不小于 `total`；`CompanionSettingChange`：`change` 为 0，或 `value` 不在 `item` 允许的范围内）
+9. 消息级约束不满足 → `OutOfRange`（`TouchFrame`：同一帧内 `pointerId` 重复；`DeviceStatus`：`batteryPercent` 不在 0–100 且不是 255，或 `cpuPermille` 不在 0–1000 且不是 65535；`DeviceTelemetry`：`batteryPercent` / `cpuPermille` 规则同 `DeviceStatus`，或 `ramUsedKb > ramTotalKb`（`ramTotalKb` 为 0 时 `ramUsedKb` 必须为 0）；`ScreenshotChunk`：`index` 不小于 `total`；`CompanionSettingChange`：`change` 为 0，或 `value` 不在 `item` 允许的范围内）
 
 媒体包：包头不足 20 字节 → `Truncated`；`kind` 非法 → `InvalidEnum`；`flags` 含本 kind 不允许的位 → `ReservedBitsSet`；`session` 为 0 → `OutOfRange`；kind 0 / 1 的 `ptsUs` 或 `encodeDelayUs` 非 0 → `OutOfRange`；带重复帧位而 `size` 非 0、`encodeDelayUs` 非 0、位 0 非 0 或位 1 为 0 → `OutOfRange`；`size` 超上限 → `FrameTooLarge`；负载不足 → `Truncated`；会话描述按字段解码；负载有剩余 → `TrailingBytes`。
 
@@ -183,7 +183,8 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | | | 13 | 手机的屏幕状态：`ScreenState`（第 7 章） |
 | | | 14 | 输入注入：触摸、按键、滚轮、返回 / 亮屏与 UHID 输入（第 7 章） |
 | | | 15 | 存储用量：`RequestStorage` / `Storage`（第 7 章） |
-| | | 16–31 | 保留（必须为 0） |
+| | | 16 | 扩展设备遥测：`SubscribeTelemetry` / `DeviceTelemetry`（第 7 章） |
+| | | 17–31 | 保留（必须为 0） |
 
 服务端只为实际可用的功能置位（例如设备没有剪贴板服务时不置位 0，输入注入被拒时不置位 1）；客户端只对已置位的功能发送对应消息。位 14 表示这个会话能接收输入：服务端建好输入注入器时置位。不置位时会话只能看、不能操作，客户端不发送任何输入类消息（第 5.1 节的全部、`UhidCreate` / `UhidInput` / `UhidDestroy` / `UhidFeature`），键位仍可编辑，只是不发送；服务端收到输入类消息时每个会话回一次 `Notice(error, Injection)` 后丢弃。
 
@@ -236,6 +237,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | 0x030B | SubscribeStatus | `on bool` · `periodMs u16（500–60000）`（订阅设备状态，语义见第 7 章） |
 | 0x030C | StartHome | （空，把手机的桌面启动到本会话的独立显示器，语义见第 7 章） |
 | 0x030D | RequestStorage | `requestId u32`（问内部存储与可移除存储的总量与剩余量，语义见第 7 章） |
+| 0x030E | SubscribeTelemetry | `on bool` · `periodMs u16（500–60000）`（订阅扩展设备遥测，语义见第 7 章） |
 
 ### 5.4 连接维护（0x04xx）
 
@@ -261,6 +263,7 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
 | 0x8304 | ForegroundAppChanged | `package str8（≤ 255）` · `activity str8（≤ 255）` · `flags u8`（位 0 = `game` 游戏；其余保留） |
 | 0x8305 | DeviceStatus | `batteryPercent u8`（电量百分比 0–100，255 = 未知）· `charging bool`（正在充电）· `temperatureDeciC i16`（电池温度，单位 0.1 °C，-32768 = 未知）· `cpuPermille u16`（CPU 占用，千分之一 0–1000，65535 = 未知）（共 6 字节） |
 | 0x8306 | ScreenState | `flags u8`（位 0 = `awake`：手机亮着且不在打盹；位 1 = `displayOff`：客户端关掉的屏幕仍生效；其余保留）（共 1 字节） |
+| 0x8307 | DeviceTelemetry | `batteryPercent u8`（0–100，255 = 未知）· `charging bool` · `batteryTempDeciC i16`（0.1 °C，-32768 = 未知）· `batteryCurrentMicroA i64`（µA，-2^63 = 未知）· `batteryVoltageMv u32`（mV，0 = 未知）· `cpuTempDeciC i16`（0.1 °C，-32768 = 未知）· `gpuTempDeciC i16`（0.1 °C，-32768 = 未知）· `skinTempDeciC i16`（0.1 °C，-32768 = 未知）· `cpuPermille u16`（0–1000，65535 = 未知）· `cpuFreqKhz u32`（在线核最高频率 kHz，0 = 未知）· `cpuAvgFreqKhz u32`（在线核平均频率 kHz，0 = 未知）· `ramTotalKb u64`（KiB，0 = 未知）· `ramUsedKb u64`（KiB，≤ `ramTotalKb`）· `peakRefreshMilliHz u32`（峰值刷新率 mHz，0 = 未知）· `netRxBytesPerSec u32`（B/s，0xFFFFFFFF = 未知）· `netTxBytesPerSec u32`（B/s，0xFFFFFFFF = 未知）（共 60 字节） |
 | 0x8401 | Pong | `nonce u32` · `clientTimeUs u64` · `serverTimeUs u64` |
 | 0x8402 | Goodbye | `reason u16` · `message str16（≤ 1024）` |
 | 0x8403 | Notice | `level u8`（0 信息、1 警告、2 错误）· `code u16` · `topic u8`（0 未指定、1 显示触摸点、2 系统面板、3 桌面、4 应用启动、5 剪贴板、6 输入注入、7 保持唤醒、8 屏幕电源、9 转屏、10 声音、11 画面、12–24 手机上用不了的部件；语义见第 7 章）· `message str16（≤ 1024）` |
@@ -354,6 +357,14 @@ adb 隧道传输（v1）：服务端在抽象 socket 上监听，客户端经 `a
   - 电量、充电与电池温度取系统电池广播（`Intent.ACTION_BATTERY_CHANGED`）的粘性数据：`batteryPercent` = `level × 100 / scale` 四舍五入，最大 100；`charging` 在状态为"正在充电"，或"已充满"且接着电源时为 1；`temperatureDeciC` 即广播里的 `temperature`（本来就以 0.1 °C 计）。拿不到广播、广播说没有电池（`present` 为假）、数值缺失或超出字段范围时，相应的项报未知，`charging` 为 0。
   - CPU 占用是两次采样之间全部 CPU 的占用：取 `/proc/stat` 第一行（`cpu` 合计）的 user、nice、system、idle、iowait、irq、softirq、steal（老内核缺的项不计），总时间为它们之和，空闲为 idle + iowait，`cpuPermille` = (Δ总 − Δ空闲) / Δ总，以千分之一四舍五入。订阅后的第一条没有上一次采样，以及读不到 `/proc/stat`、Δ总不为正或空闲时间倒退时报未知。
   - 不用 `dumpsys`（R5）。
+- **扩展设备遥测**（能力位 16）：与 `DeviceStatus` 独立订阅、保持 `DeviceStatus` 字节布局不变。
+  - 订阅：客户端发 `on` = 1 的 `SubscribeTelemetry`，服务端立即采样并发一条 `DeviceTelemetry`，之后每 `periodMs` 毫秒发一条；周期调整、停止与断连生命周期同 `DeviceStatus`。
+  - 电量 / 充电 / 电池温度 / 电池电压来自 `Intent.ACTION_BATTERY_CHANGED`（含 `EXTRA_VOLTAGE`，单位 mV），或回退到 `batteryproperties` / `thermalservice`；电池电流取 `BATTERY_PROPERTY_CURRENT_NOW`（单位 µA，不可读时为 `-2^63`）。
+  - 分区温度来自 `IThermalService`：`TEMPERATURE_TYPE_CPU`（0）、`TEMPERATURE_TYPE_GPU`（1）、`TEMPERATURE_TYPE_BATTERY`（2）、`TEMPERATURE_TYPE_SKIN`（3）；不可读时为 `-32768`。
+  - CPU 占用同 `DeviceStatus`（`/proc/stat`）；CPU 频率读 `/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq`（取在线核心最高值与平均值，kHz，不可读时为 0）。
+  - RAM 取 `/proc/meminfo` 的 `MemTotal` 与 `MemAvailable`（缺失时用 `MemFree + Buffers + Cached`），`ramUsedKb = MemTotal - available`。
+  - `peakRefreshMilliHz` 取当前主显示器支持模式的峰值刷新率；网络速率取 `/proc/net/dev` 除 `lo` 外全部接口的收发字节差除以采样间隔（B/s，首条或不可读时为 `0xFFFFFFFF`）。
+  - 不用 `dumpsys` 或 `wm`（R5）。
 - **接收端反馈与码率控制**（ADR-0051；adb 隧道与 WiFi 直连相同）：视频通道打开期间，客户端每 200 ms 发送一条 `ReceiverReport`，期间没有收到数据帧也照发；每条视频连接在收到第一个会话描述之前不发送（会话号 0 保留）。
   - `videoSession` 为统计所属的编码会话，会话变化时先发出上一会话的报告再重新累计；`intervalUs` 为本报告覆盖的客户端时长；`frames`、`bytes` 为期间收到的数据帧数与视频通道字节数（含包头）。重复帧（3.2 节）不计入 `frames`、也不参与下面三项延迟统计（它没有编码负载，发送时刻即采集时刻，计入会把最小延迟拉低而过报排队），但计入 `bytes`。
   - `delayMinUs` / `delayMeanUs` / `delayMaxUs` 为期间每个数据帧"收齐时刻（客户端单调时钟）−（`ptsUs` + `encodeDelayUs`）"的最小 / 平均 / 最大值。两端时钟差未知，只有差值有意义；期间没有数据帧时三者为 0。

@@ -45,6 +45,7 @@
 #include "Notifications.h"
 #include "PhoneFiles.h"
 #include "PhoneStatus.h"
+#include "PhoneTelemetry.h"
 #include "PhoneVendors.h"
 #include "ProfileEditSession.h"
 #include "ProfileEditor.h"
@@ -1981,6 +1982,68 @@ void DeviceManager::showAdbConsole(const QString& serial)
     qInfo("the ADB console of %s is open", qUtf8Printable(name));
 }
 
+void DeviceManager::showDeviceStats(const QString& serial)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    if (const auto open = m_statsWindows.find(serial); open != m_statsWindows.end() && open->second != nullptr) {
+        open->second->setWindowStates(open->second->windowStates() & ~Qt::WindowMinimized);
+        open->second->show();
+        open->second->raise();
+        open->second->requestActivate();
+        return;
+    }
+    if (m_engine.isNull() || m_graphics == nullptr) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    const QString name = row.name();
+    auto* telemetry = new PhoneTelemetry(serial, name);
+    QQmlEngine::setObjectOwnership(telemetry, QQmlEngine::CppOwnership);
+    QQmlComponent component(m_engine, QStringLiteral("GameScrcpy.App"), QStringLiteral("DeviceStatsWindow"));
+    QObject* created = component.beginCreate(m_engine->rootContext());
+    auto* window = qobject_cast<QQuickWindow*>(created);
+    if (window == nullptr) {
+        qWarning("the device stats window of %s did not open: %s", qUtf8Printable(name),
+                 qUtf8Printable(component.errorString()));
+        if (created != nullptr) {
+            component.completeCreate();
+        }
+        delete created;
+        delete telemetry;
+        return;
+    }
+    component.setInitialProperties(window, {{QStringLiteral("telemetry"), QVariant::fromValue(telemetry)}});
+    component.completeCreate();
+    telemetry->setParent(window);
+    m_graphics->share(*window);
+    releaseMemoryAfter(*window);
+    row.telemetryModel = telemetry;
+    m_statsWindows[serial] = window;
+    if (row.controller != nullptr) {
+        row.controller->setTelemetryReports(true);
+    }
+    if (streaming(row)) {
+        pushTelemetrySample(row, nullptr);
+    }
+    updateStatsTimer();
+    connect(window, &QObject::destroyed, this, [this, serial] {
+        m_statsWindows.erase(serial);
+        if (const int at = indexOf(serial); at >= 0) {
+            Row& closed = m_rows[static_cast<std::size_t>(at)];
+            closed.telemetryModel = nullptr;
+            closed.latestTelemetry.reset();
+            if (closed.controller != nullptr) {
+                closed.controller->setTelemetryReports(false);
+            }
+        }
+        updateStatsTimer();
+    });
+    qInfo("the device stats window of %s is open", qUtf8Printable(name));
+}
+
 bool DeviceManager::openDraftPreviewAt(const QString& target, const QString& serial, QString& problem)
 {
     McpServer* server = McpServer::instance();
@@ -2421,6 +2484,13 @@ void DeviceManager::closeWindows()
     const std::map<QString, QPointer<QWindow>> consoles = std::exchange(m_consoles, {});
     for (const auto& console : consoles) {
         if (QWindow* window = console.second.data(); window != nullptr) {
+            disconnect(window, nullptr, this, nullptr);
+            delete window;
+        }
+    }
+    const std::map<QString, QPointer<QWindow>> statsWindows = std::exchange(m_statsWindows, {});
+    for (const auto& entry : statsWindows) {
+        if (QWindow* window = entry.second.data(); window != nullptr) {
             disconnect(window, nullptr, this, nullptr);
             delete window;
         }
@@ -2885,6 +2955,11 @@ void DeviceManager::connectPhone(const QString& serial, bool connectHeadless)
         connectApps(serial, row.controller);
         connect(row.controller, &SessionController::deviceStatusArrived, this,
                 [this, serial](const protocol::DeviceStatus& status) { phoneStatusArrived(serial, status); });
+        connect(row.controller, &SessionController::deviceTelemetryArrived, this,
+                [this, serial](const protocol::DeviceTelemetry& telemetry) {
+                    phoneTelemetryArrived(serial, telemetry);
+                });
+        row.controller->setTelemetryReports(m_statsWindows.contains(serial));
         connect(row.controller, &SessionController::screenAsleepRefused, this, [this, serial] {
             const int at = indexOf(serial);
             if (at < 0) {
@@ -3444,6 +3519,15 @@ void DeviceManager::refreshStats()
                 row.mirror->setStatus(-1.0, -1.0, linkName(row),
                                       problemText(reconnecting ? StatusProblem::Reconnecting : StatusProblem::None));
             }
+            if (row.telemetryModel != nullptr) {
+                TelemetryInput offline;
+                offline.online = false;
+                offline.hasTelemetry = false;
+                offline.phoneName = row.name();
+                offline.foregroundApp = row.foregroundApp;
+                offline.foregroundGame = row.foregroundGame;
+                row.telemetryModel->record(offline);
+            }
             continue;
         }
         const Measures measures = measure(row);
@@ -3456,6 +3540,9 @@ void DeviceManager::refreshStats()
         }
         keepStill(row, false);
         row.stats = std::move(stats);
+        if (row.telemetryModel != nullptr) {
+            pushTelemetrySample(row, &measures);
+        }
         if (row.mirror != nullptr) {
             if (row.diagnostics) {
                 row.mirror->setDiagnostics(describe(measures));
@@ -10914,6 +11001,53 @@ void DeviceManager::phoneStatusArrived(const QString& serial, const protocol::De
     syncPhoneStatus(row);
 }
 
+void DeviceManager::phoneTelemetryArrived(const QString& serial, const protocol::DeviceTelemetry& telemetry)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.telemetryModel == nullptr) {
+        return;
+    }
+    row.latestTelemetry = telemetry;
+}
+
+void DeviceManager::pushTelemetrySample(Row& row, const Measures* measures)
+{
+    if (row.telemetryModel == nullptr) {
+        return;
+    }
+    TelemetryInput input;
+    input.online = streaming(row);
+    input.phoneName = row.name();
+    input.foregroundApp = row.foregroundApp;
+    input.foregroundGame = row.foregroundGame;
+    input.refreshHz = row.refreshHz;
+    if (row.demo != nullptr) {
+        input.hasTelemetry = true;
+        input.device = row.demo->telemetry();
+    } else {
+        input.hasTelemetry = hasCapability(row, protocol::Welcome::kDeviceTelemetry);
+        input.device = row.latestTelemetry;
+    }
+    if (measures != nullptr) {
+        input.streamFps = measures->sample.framesPerSecond;
+        input.repeatedFps = measures->sample.repeatedPerSecond;
+        input.bitrateMbps = measures->sample.megabitsPerSecond;
+        input.latencyMs = measures->inputToRender ? measures->inputToRender
+                                                  : measures->sample.captureToReceiptMs;
+        input.decodeMs = measures->sample.decodeMs;
+        input.encodeMs = measures->sample.encodeMs;
+        input.networkMs = measures->sample.networkMs;
+        input.roundTripMs = measures->sample.roundTripMs;
+    } else if (row.demo != nullptr) {
+        input.streamFps = row.demo->framesPerSecond();
+    }
+    row.telemetryModel->record(input);
+}
+
 std::shared_ptr<ControlChannel> DeviceManager::channelOf(const Row& row)
 {
     if (row.pictureChannel != nullptr) {
@@ -10969,8 +11103,9 @@ void DeviceManager::mirrorClosed(const QString& serial)
 
 void DeviceManager::updateStatsTimer()
 {
-    const bool needed =
-        std::ranges::any_of(m_rows, [](const Row& each) { return streaming(each) || each.mirror != nullptr; });
+    const bool needed = std::ranges::any_of(m_rows, [](const Row& each) {
+        return streaming(each) || each.mirror != nullptr || each.telemetryModel != nullptr;
+    });
     if (needed && !m_statsTimer.isActive()) {
         m_statsTimer.start();
     } else if (!needed) {
@@ -12166,6 +12301,9 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
             [this, key](const QString& foreground, const QString&, bool game) { foregroundApp(key, foreground, game); });
     connect(controller, &SessionController::deviceStatusArrived, this,
             [this, key](const protocol::DeviceStatus& status) { phoneStatusArrived(key, status); });
+    connect(controller, &SessionController::deviceTelemetryArrived, this,
+            [this, key](const protocol::DeviceTelemetry& telemetry) { phoneTelemetryArrived(key, telemetry); });
+    controller->setTelemetryReports(m_statsWindows.contains(key));
     connect(controller, &SessionController::refused, this,
             [this, key](protocol::NoticeTopic topic, protocol::ErrorCode code, const QString& message) {
                 if (topic == protocol::NoticeTopic::Desktop || topic == protocol::NoticeTopic::Application) {

@@ -103,6 +103,7 @@ public:
     [[nodiscard]] bool phoneDisplayOff() const noexcept { return m_phoneDisplayOff; }
     void setOrientation(protocol::OrientationMode mode);
     void setStatusReports(bool on);
+    void setTelemetryReports(bool on);
     bool showSystemPanel(protocol::SystemPanelAction action);
     [[nodiscard]] std::uint32_t capabilities() const noexcept { return m_capabilities; }
     [[nodiscard]] bool watchOnly() const noexcept
@@ -165,6 +166,7 @@ signals:
     void phoneClipboardRead(bool ok, const QString& text);
     void clipboardCutShort(qsizetype kept, qsizetype whole);
     void deviceStatusArrived(const gs::protocol::DeviceStatus& status);
+    void deviceTelemetryArrived(const gs::protocol::DeviceTelemetry& telemetry);
     void screenStateChanged();
     void screenAsleepRefused();
     void padLinkChanged();
@@ -183,6 +185,7 @@ private:
     static constexpr std::chrono::seconds kLatencyTestLimit{60};
     static constexpr std::chrono::milliseconds kLatencyPollInterval{100};
     static constexpr std::uint16_t kStatusPeriodMs = 2000;
+    static constexpr std::uint16_t kTelemetryPeriodMs = 500;
     static constexpr std::uint16_t kControlOnlyMaxSize = 320;
     static constexpr std::uint16_t kControlOnlyMaxFps = 1;
     static constexpr std::uint32_t kControlOnlyBitrate = 200'000;
@@ -209,6 +212,8 @@ private:
     void sendOrientation();
     void applyStatus();
     void sendStatus();
+    void applyTelemetry();
+    void sendTelemetry();
     void screenStateReported(bool awake, bool displayOff);
     void autoScreenOff();
 
@@ -239,6 +244,7 @@ private:
     protocol::OrientationMode m_orientation = protocol::OrientationMode::Follow;
     protocol::VideoPriority m_videoPriority = protocol::VideoPriority::Balanced;
     bool m_statusReports = false;
+    bool m_telemetryReports = false;
     QString m_appPackage;
     bool m_appDisplay = false;
     QSize m_appDisplayPhone;
