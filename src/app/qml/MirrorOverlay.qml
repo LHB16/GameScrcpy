@@ -39,8 +39,8 @@ Item {
     readonly property bool cameraGlow: AppSettings.values["display.cameraGlow"]
     readonly property bool toolbarPopupOpen: floatingToolbar.menuOpen || capsuleMenu.visible
     readonly property bool popupOpen: toolbarPopupOpen || pictureMenu.menuOpen || startPanel.visible || aiCorner.open
-                                      || statsDrawer.visible || phoneStatusMenu.visible || scriptPrompt.visible
-                                      || floatingToolbar.holdsFocus || titleBarItem.sizePopupOpen
+                                      || (statsDrawer.visible && statsDrawer.settingsOpen) || phoneStatusMenu.visible
+                                      || scriptPrompt.visible || floatingToolbar.holdsFocus || titleBarItem.sizePopupOpen
     property bool closeChosen: false
     readonly property real captionsWidth: fullScreen ? 0 : titleBarItem.captionsWidth
     readonly property real titleStatusWidth: (titleBarItem.menuButton.visible
@@ -179,7 +179,11 @@ Item {
             phoneStatusMenu.close()
             return true
         }
-        if (statsDrawer.visible) {
+        if (statsDrawer.visible && statsDrawer.settingsOpen) {
+            statsDrawer.settingsOpen = false
+            return true
+        }
+        if (statsDrawer.visible && !statsDrawer.drawerPinned) {
             overlay.setStatsDrawerOpen(false)
             return true
         }
@@ -1492,6 +1496,12 @@ Item {
         id: statsDrawer
 
         readonly property real pad: Theme.space.sm
+        readonly property int savedX: Number(AppSettings.values["display.statsDrawerX"] ?? -1)
+        readonly property int savedY: Number(AppSettings.values["display.statsDrawerY"] ?? -1)
+        readonly property real minX: overlay.pictureRect.x + pad
+        readonly property real minY: overlay.pictureRect.y + pad
+        readonly property real maxX: Math.max(minX, overlay.pictureRect.x + overlay.pictureRect.width - width - pad)
+        readonly property real maxY: Math.max(minY, overlay.pictureRect.y + overlay.pictureRect.height - height - pad)
         readonly property real roomBelow: overlay.pictureRect.y + overlay.pictureRect.height
                                           - (phoneStatusLine.y + phoneStatusLine.height + Theme.space.xs) - pad
         readonly property real roomAbove: (phoneStatusLine.y - Theme.space.xs) - overlay.pictureRect.y - pad
@@ -1507,16 +1517,23 @@ Item {
 
         open: overlay.statsDrawerOpen && !overlay.mini && !overlay.editing
         telemetry: overlay.statsTelemetry
-        x: Math.round(Math.max(overlay.pictureRect.x + pad,
-                               Math.min(overlay.pictureRect.x + overlay.pictureRect.width - width - pad, alignLeft)))
-        y: Math.round(!phoneStatusLine.visible ? overlay.pictureRect.y + pad
-                      : openAbove ? Math.max(overlay.pictureRect.y + pad,
-                                             phoneStatusLine.y - height - Theme.space.xs)
+        boundMinX: minX
+        boundMinY: minY
+        boundMaxX: maxX
+        boundMaxY: maxY
+        x: Math.round(dragging ? dragX
+                      : savedX >= 0 ? minX + (maxX - minX) * Math.max(0, Math.min(1000, savedX)) / 1000
+                      : Math.max(minX, Math.min(maxX, alignLeft)))
+        y: Math.round(dragging ? dragY
+                      : savedY >= 0 ? minY + (maxY - minY) * Math.max(0, Math.min(1000, savedY)) / 1000
+                      : !phoneStatusLine.visible ? minY
+                      : openAbove ? Math.max(minY, phoneStatusLine.y - height - Theme.space.xs)
                       : phoneStatusLine.y + phoneStatusLine.height + Theme.space.xs)
         width: Math.min(Theme.size.statsDrawerWidth,
                         Math.max(Theme.size.statsDrawerMinWidth, overlay.pictureRect.width - 2 * pad))
         maxHeight: Math.max(Theme.size.statsDrawerMinHeight,
-                            !phoneStatusLine.visible ? overlay.pictureRect.height - 2 * pad
+                            savedY >= 0 ? overlay.pictureRect.height - 2 * pad
+                            : !phoneStatusLine.visible ? overlay.pictureRect.height - 2 * pad
                             : openAbove ? roomAbove : roomBelow)
         onCloseRequested: overlay.setStatsDrawerOpen(false)
         onPopOutRequested: {

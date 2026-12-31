@@ -3,6 +3,7 @@
 #include "AoaTouchSink.h"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <span>
 #include <string>
@@ -50,6 +51,34 @@ protocol::UhidInput uhidMouseReport(std::uint8_t buttons, int dx, int dy, int ve
     input.report[5] = signed8(vertical);
     input.report[6] = signed8(horizontal);
     return input;
+}
+
+std::pair<double, double> unaccelerateMouse(double dx, double dy, double dtSeconds, double scale) noexcept
+{
+    const double scaledX = dx * scale;
+    const double scaledY = dy * scale;
+    if (!(dtSeconds > 0.0) || !std::isfinite(scaledX) || !std::isfinite(scaledY)) {
+        return {0.0, 0.0};
+    }
+    const double distance = std::hypot(scaledX, scaledY);
+    if (!(distance > 0.0)) {
+        return {0.0, 0.0};
+    }
+    constexpr double kLow = 150.0;
+    constexpr double kHigh = 1200.0;
+    constexpr double kAccel = 3.0;
+    const double speed = distance / dtSeconds;
+    double rawSpeed = speed;
+    if (speed >= kHigh * kAccel) {
+        rawSpeed = speed / kAccel;
+    } else if (speed > kLow) {
+        constexpr double kSpan = (kHigh - kLow) / (kAccel - 1.0);
+        constexpr double kLinear = kSpan - kLow;
+        const double disc = kLinear * kLinear + 4.0 * kSpan * speed;
+        rawSpeed = 0.5 * (-kLinear + std::sqrt(std::max(0.0, disc)));
+    }
+    const double factor = rawSpeed / speed;
+    return {scaledX * factor, scaledY * factor};
 }
 
 }

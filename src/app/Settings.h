@@ -404,6 +404,10 @@ struct Display {
     bool phoneStatusPinned = false;
     std::int32_t phoneStatusX = -1;
     std::int32_t phoneStatusY = -1;
+    bool statsDrawerPinned = false;
+    std::int32_t statsDrawerX = -1;
+    std::int32_t statsDrawerY = -1;
+    std::int32_t noPictureMouseScale = 100;
     bool cameraGlow = true;
     bool screenOffWhileMirroring = false;
     bool wakeOnConnect = true;
@@ -478,6 +482,32 @@ struct Display {
         v.integer("phoneStatusY", m.phoneStatusY, -1, 1000,
                   {.title = GS_TRANSLATE_NOOP("Settings", "Phone status bar Y position"),
                    .keywords = GS_TRANSLATE_NOOP("Settings", "phone status position y vertical overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.boolean("statsDrawerPinned", m.statsDrawerPinned,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Pin device stats panel"),
+                   .description = GS_TRANSLATE_NOOP("Settings", "Keep the device stats charts pinned and let clicks "
+                                                                "pass through to the screen."),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "device stats charts pin lock click through overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.integer("statsDrawerX", m.statsDrawerX, -1, 1000,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Device stats panel X position"),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "device stats position x horizontal overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.integer("statsDrawerY", m.statsDrawerY, -1, 1000,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Device stats panel Y position"),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "device stats position y vertical overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.integer("noPictureMouseScale", m.noPictureMouseScale, 10, 200,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "No-picture mouse speed"),
+                   .description = GS_TRANSLATE_NOOP("Settings", "Adjusts cursor speed in no-picture mode after "
+                                                                "compensating for Android pointer acceleration."),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "no picture mouse speed scale sensitivity cursor uhid "
+                                                             "acceleration"),
+                   .scope = Scope::Device,
                    .group = Group::Window,
                    .live = true});
         v.boolean("cameraGlow", m.cameraGlow,

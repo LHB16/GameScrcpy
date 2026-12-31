@@ -14,11 +14,19 @@ Item {
     property PhoneTelemetry telemetry: null
     property real maxHeight: 0
     property bool settingsOpen: false
+    property bool dragging: false
+    property real dragX: 0
+    property real dragY: 0
+    property real boundMinX: 0
+    property real boundMinY: 0
+    property real boundMaxX: 0
+    property real boundMaxY: 0
 
     readonly property string fieldsSetting: String(AppSettings.values["display.phoneStatusFields"] ?? "battery,charging,temp,cpu")
     readonly property string chartsSetting: String(AppSettings.values["display.phoneStatusCharts"]
                                                    ?? "fps,bitrate,latency,cpu,cpuFreq,ram,battery,temp,refresh,net")
     readonly property bool barPinned: AppSettings.values["display.phoneStatusPinned"] === true
+    readonly property bool drawerPinned: AppSettings.values["display.statsDrawerPinned"] === true
 
     readonly property var fieldOptions: [
         { key: "battery", label: qsTr("Battery") },
@@ -330,17 +338,19 @@ Item {
         radius: Theme.radius.lg
         color: "transparent"
         border.width: Theme.size.stroke
-        border.color: Theme.glass.onPictureEdge
+        border.color: root.drawerPinned ? Theme.colors.accentLine : Theme.glass.onPictureEdge
     }
 
     MouseArea {
         anchors.fill: parent
+        enabled: !root.drawerPinned || root.settingsOpen
         acceptedButtons: Qt.AllButtons
         hoverEnabled: true
         preventStealing: true
     }
 
     WheelHandler {
+        enabled: !root.drawerPinned || root.settingsOpen
         acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
         onWheel: event => event.accepted = true
     }
@@ -352,56 +362,140 @@ Item {
         anchors.margins: Theme.space.sm
         spacing: Theme.space.xs
 
-        RowLayout {
+        Item {
+            id: headerArea
+
             Layout.fillWidth: true
-            spacing: Theme.space.xs
+            implicitHeight: headerRow.implicitHeight
 
-            ColumnLayout {
-                Layout.fillWidth: true
-                spacing: Theme.space.xxs
+            MouseArea {
+                id: headerDragMouse
 
-                Text {
-                    objectName: "statsDrawerTitle"
-                    Layout.fillWidth: true
-                    textFormat: Text.PlainText
-                    text: qsTr("Device stats")
-                    color: Theme.glass.onPictureText
-                    font: Theme.type.capMedium.font
-                    elide: Text.ElideRight
+                property real pressSceneX: 0
+                property real pressSceneY: 0
+                property real startX: 0
+                property real startY: 0
+                property bool moved: false
+
+                anchors.fill: parent
+                enabled: !root.drawerPinned
+                acceptedButtons: Qt.LeftButton
+                cursorShape: root.dragging ? Qt.ClosedHandCursor
+                           : root.drawerPinned ? Qt.ArrowCursor
+                           : Qt.OpenHandCursor
+                preventStealing: true
+
+                onPressed: mouse => {
+                    const pt = mapToItem(root.parent, mouse.x, mouse.y)
+                    pressSceneX = pt.x
+                    pressSceneY = pt.y
+                    startX = root.x
+                    startY = root.y
+                    moved = false
                 }
 
-                Text {
-                    Layout.fillWidth: true
-                    textFormat: Text.PlainText
-                    text: root.telemetry !== null && root.telemetry.foregroundApp !== ""
-                          ? root.telemetry.foregroundApp
-                          : (root.telemetry !== null ? root.telemetry.phoneName : "")
-                    color: Theme.alpha(Theme.glass.onPictureText, 0.62)
-                    font: Theme.type.cap.font
-                    elide: Text.ElideRight
+                onPositionChanged: mouse => {
+                    if (!(mouse.buttons & Qt.LeftButton) || root.drawerPinned)
+                        return
+                    const pt = mapToItem(root.parent, mouse.x, mouse.y)
+                    const dx = pt.x - pressSceneX
+                    const dy = pt.y - pressSceneY
+                    if (!moved && Math.hypot(dx, dy) < Theme.space.xs)
+                        return
+                    moved = true
+                    root.dragging = true
+                    root.dragX = Math.max(root.boundMinX, Math.min(root.boundMaxX, startX + dx))
+                    root.dragY = Math.max(root.boundMinY, Math.min(root.boundMaxY, startY + dy))
+                }
+
+                onReleased: {
+                    if (moved && root.dragging) {
+                        const spanX = root.boundMaxX - root.boundMinX
+                        const spanY = root.boundMaxY - root.boundMinY
+                        const px = spanX > 0 ? Math.round((root.dragX - root.boundMinX) * 1000 / spanX) : 1000
+                        const py = spanY > 0 ? Math.round((root.dragY - root.boundMinY) * 1000 / spanY) : 0
+                        root.dragging = false
+                        AppSettings.setValues({
+                                                  "display.statsDrawerX": Math.max(0, Math.min(1000, px)),
+                                                  "display.statsDrawerY": Math.max(0, Math.min(1000, py))
+                                              })
+                        return
+                    }
+                    root.dragging = false
+                }
+
+                onCanceled: {
+                    root.dragging = false
+                    moved = false
                 }
             }
 
-            DrawerButton {
-                objectName: "statsDrawerSettingsButton"
-                active: root.settingsOpen
-                iconName: "sliders"
-                toolTip: qsTr("Customize bar and charts")
-                onClicked: root.settingsOpen = !root.settingsOpen
-            }
+            RowLayout {
+                id: headerRow
 
-            DrawerButton {
-                objectName: "statsDrawerPopOutButton"
-                iconName: "popout"
-                toolTip: qsTr("Open in window")
-                onClicked: root.popOutRequested()
-            }
+                anchors.fill: parent
+                spacing: Theme.space.xs
 
-            DrawerButton {
-                objectName: "statsDrawerCloseButton"
-                iconName: "x"
-                toolTip: qsTr("Close")
-                onClicked: root.closeRequested()
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.xxs
+
+                    Text {
+                        objectName: "statsDrawerTitle"
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: qsTr("Device stats")
+                        color: Theme.glass.onPictureText
+                        font: Theme.type.capMedium.font
+                        elide: Text.ElideRight
+                    }
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: root.telemetry !== null && root.telemetry.foregroundApp !== ""
+                              ? root.telemetry.foregroundApp
+                              : (root.telemetry !== null ? root.telemetry.phoneName : "")
+                        color: Theme.alpha(Theme.glass.onPictureText, 0.62)
+                        font: Theme.type.cap.font
+                        elide: Text.ElideRight
+                    }
+                }
+
+                DrawerButton {
+                    objectName: "statsDrawerPinButton"
+                    active: root.drawerPinned
+                    iconName: "pin"
+                    toolTip: root.drawerPinned ? qsTr("Unpin panel") : qsTr("Pin panel (click through to screen)")
+                    onClicked: {
+                        const nextPinned = !root.drawerPinned
+                        if (nextPinned)
+                            root.settingsOpen = false
+                        AppSettings.setValue("display.statsDrawerPinned", nextPinned)
+                    }
+                }
+
+                DrawerButton {
+                    objectName: "statsDrawerSettingsButton"
+                    active: root.settingsOpen
+                    iconName: "sliders"
+                    toolTip: qsTr("Customize bar and charts")
+                    onClicked: root.settingsOpen = !root.settingsOpen
+                }
+
+                DrawerButton {
+                    objectName: "statsDrawerPopOutButton"
+                    iconName: "popout"
+                    toolTip: qsTr("Open in window")
+                    onClicked: root.popOutRequested()
+                }
+
+                DrawerButton {
+                    objectName: "statsDrawerCloseButton"
+                    iconName: "x"
+                    toolTip: qsTr("Close")
+                    onClicked: root.closeRequested()
+                }
             }
         }
 
@@ -480,12 +574,27 @@ Item {
                     color: Theme.glass.onPictureEdge
                 }
 
-                Text {
+                RowLayout {
                     Layout.fillWidth: true
-                    textFormat: Text.PlainText
-                    text: qsTr("Charts")
-                    color: Theme.alpha(Theme.glass.onPictureText, 0.78)
-                    font: Theme.type.capMedium.font
+                    spacing: Theme.space.xs
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: qsTr("Charts")
+                        color: Theme.alpha(Theme.glass.onPictureText, 0.78)
+                        font: Theme.type.capMedium.font
+                    }
+
+                    DrawerButton {
+                        objectName: "statsDrawerResetDrawerButton"
+                        iconName: "reset"
+                        toolTip: qsTr("Reset panel position")
+                        onClicked: AppSettings.setValues({
+                                                             "display.statsDrawerX": -1,
+                                                             "display.statsDrawerY": -1
+                                                         })
+                    }
                 }
 
                 Flow {
@@ -517,6 +626,8 @@ Item {
             Layout.fillWidth: true
             Layout.fillHeight: true
             Layout.preferredHeight: metricsCol.implicitHeight
+            enabled: !root.drawerPinned || root.settingsOpen
+            interactive: !root.drawerPinned || root.settingsOpen
             clip: true
             contentWidth: width
             contentHeight: metricsCol.implicitHeight

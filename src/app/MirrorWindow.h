@@ -7,6 +7,7 @@
 #include "WindowFit.h"
 
 #include <gs/input/Profile.h>
+#include <gs/platform/SystemKeyCapture.h>
 #include <gs/protocol/Messages.h>
 #include <gs/render/FrameSlot.h>
 #include <gs/render/VideoFilter.h>
@@ -163,6 +164,8 @@ signals:
     void cursorTouched(gs::input::CursorPhase phase, gs::input::Vec2 position);
     void cursorScrolled(gs::input::Vec2 position, int horizontal, int vertical);
     void cursorKey(int keycode, int metaState, bool down, int repeat);
+    void systemKeyForwarded(int keycode, int metaState, bool down, int repeat);
+    void cursorConfineEscapeRequested();
     void windowSizeFinished(const QSize& pixels);
     void cursorTyped(const QString& text);
     void mouseMoved(int dx, int dy);
@@ -272,6 +275,7 @@ private:
     bool m_keymap = false;
     bool m_locked = false;
     bool m_cursorConfined = false;
+    platform::SystemKeyCapture m_systemKeys;
     bool m_peek = false;
     bool m_textInput = false;
     bool m_foreground = false;

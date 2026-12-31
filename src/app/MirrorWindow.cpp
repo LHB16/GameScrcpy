@@ -1276,6 +1276,7 @@ void MirrorWindow::applyPointer()
         const auto window = static_cast<std::uintptr_t>(winId());
         if (platform::isInFront(window)) {
             if (captured) {
+                m_systemKeys.stop();
                 setCursor(Qt::BlankCursor);
                 m_clipped = pinCursor(window);
                 return;
@@ -1283,10 +1284,40 @@ void MirrorWindow::applyPointer()
             if (confined) {
                 unsetCursor();
                 m_clipped = confineCursor(window);
+                QPointer<MirrorWindow> guard(this);
+                m_systemKeys.setTarget(
+                    window,
+                    [guard](const platform::ForwardedKeyEvent& key) {
+                        if (QObject* receiver = guard.data(); receiver != nullptr) {
+                            QMetaObject::invokeMethod(
+                                receiver,
+                                [guard, key] {
+                                    if (guard != nullptr) {
+                                        emit guard->systemKeyForwarded(static_cast<int>(key.keycode),
+                                                                       static_cast<int>(key.metaState), key.down,
+                                                                       key.repeat);
+                                    }
+                                },
+                                Qt::QueuedConnection);
+                        }
+                    },
+                    [guard] {
+                        if (QObject* receiver = guard.data(); receiver != nullptr) {
+                            QMetaObject::invokeMethod(
+                                receiver,
+                                [guard] {
+                                    if (guard != nullptr) {
+                                        emit guard->cursorConfineEscapeRequested();
+                                    }
+                                },
+                                Qt::QueuedConnection);
+                        }
+                    });
                 return;
             }
         }
     }
+    m_systemKeys.stop();
     unsetCursor();
     if (std::exchange(m_clipped, false)) {
         platform::releaseCursorClip();
@@ -1341,6 +1372,7 @@ void MirrorWindow::restoreClip()
         }
     }
     if (std::exchange(m_clipped, false)) {
+        m_systemKeys.stop();
         unsetCursor();
         platform::releaseCursorClip();
     }

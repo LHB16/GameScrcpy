@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <utility>
 
 namespace gs::app {
 
@@ -16,5 +17,7 @@ inline constexpr std::size_t kUhidMouseReportSize = 7;
 
 [[nodiscard]] protocol::UhidCreate uhidMouseCreate();
 [[nodiscard]] protocol::UhidInput uhidMouseReport(std::uint8_t buttons, int dx, int dy, int vertical, int horizontal);
+[[nodiscard]] std::pair<double, double> unaccelerateMouse(double dx, double dy, double dtSeconds,
+                                                          double scale = 1.0) noexcept;
 
 }

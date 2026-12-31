@@ -1,0 +1,460 @@
+#include "gs/platform/SystemKeyCapture.h"
+
+#include "gs/platform/Foreground.h"
+
+#include <windows.h>
+
+#include <atomic>
+#include <future>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <utility>
+
+namespace gs::platform {
+
+namespace {
+
+constexpr std::uint32_t kMetaAltOn = 0x02;
+constexpr std::uint32_t kMetaAltLeftOn = 0x10;
+constexpr std::uint32_t kMetaAltRightOn = 0x20;
+constexpr std::uint32_t kMetaShiftOn = 0x01;
+constexpr std::uint32_t kMetaShiftLeftOn = 0x40;
+constexpr std::uint32_t kMetaShiftRightOn = 0x80;
+constexpr std::uint32_t kMetaCtrlOn = 0x1000;
+constexpr std::uint32_t kMetaCtrlLeftOn = 0x2000;
+constexpr std::uint32_t kMetaCtrlRightOn = 0x4000;
+constexpr std::uint32_t kMetaMetaOn = 0x10000;
+constexpr std::uint32_t kMetaMetaLeftOn = 0x20000;
+constexpr std::uint32_t kMetaMetaRightOn = 0x40000;
+constexpr std::uint32_t kMetaCapsLockOn = 0x100000;
+constexpr std::uint32_t kMetaNumLockOn = 0x200000;
+constexpr std::uint32_t kMetaScrollLockOn = 0x400000;
+
+void updateModifier(KeyModifiers& mods, std::uint32_t vkCode, bool down) noexcept
+{
+    switch (vkCode) {
+    case VK_LSHIFT:
+        mods.shiftLeft = down;
+        break;
+    case VK_RSHIFT:
+        mods.shiftRight = down;
+        break;
+    case VK_SHIFT:
+        mods.shiftLeft = down;
+        mods.shiftRight = down;
+        break;
+    case VK_LMENU:
+        mods.altLeft = down;
+        break;
+    case VK_RMENU:
+        mods.altRight = down;
+        break;
+    case VK_MENU:
+        mods.altLeft = down;
+        mods.altRight = down;
+        break;
+    case VK_LCONTROL:
+        mods.ctrlLeft = down;
+        break;
+    case VK_RCONTROL:
+        mods.ctrlRight = down;
+        break;
+    case VK_CONTROL:
+        mods.ctrlLeft = down;
+        mods.ctrlRight = down;
+        break;
+    case VK_LWIN:
+        mods.metaLeft = down;
+        break;
+    case VK_RWIN:
+        mods.metaRight = down;
+        break;
+    default:
+        break;
+    }
+}
+
+KeyModifiers sampleLockStates(KeyModifiers mods) noexcept
+{
+    mods.capsLock = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    mods.numLock = (GetKeyState(VK_NUMLOCK) & 1) != 0;
+    mods.scrollLock = (GetKeyState(VK_SCROLL) & 1) != 0;
+    return mods;
+}
+
+KeyModifiers syncModifiers(KeyModifiers mods) noexcept
+{
+    mods.ctrlLeft = (GetAsyncKeyState(VK_LCONTROL) & 0x8000) != 0;
+    mods.ctrlRight = (GetAsyncKeyState(VK_RCONTROL) & 0x8000) != 0;
+    mods.altLeft = (GetAsyncKeyState(VK_LMENU) & 0x8000) != 0;
+    mods.altRight = (GetAsyncKeyState(VK_RMENU) & 0x8000) != 0;
+    mods.shiftLeft = (GetAsyncKeyState(VK_LSHIFT) & 0x8000) != 0;
+    mods.shiftRight = (GetAsyncKeyState(VK_RSHIFT) & 0x8000) != 0;
+    mods.metaLeft = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0;
+    mods.metaRight = (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
+    return sampleLockStates(mods);
+}
+
+}
+
+std::uint32_t KeyModifiers::androidMetaState() const noexcept
+{
+    std::uint32_t meta = 0;
+    if (shiftLeft || shiftRight) {
+        meta |= kMetaShiftOn;
+        if (shiftLeft) {
+            meta |= kMetaShiftLeftOn;
+        }
+        if (shiftRight) {
+            meta |= kMetaShiftRightOn;
+        }
+    }
+    if (altLeft || altRight) {
+        meta |= kMetaAltOn;
+        if (altLeft) {
+            meta |= kMetaAltLeftOn;
+        }
+        if (altRight) {
+            meta |= kMetaAltRightOn;
+        }
+    }
+    if (ctrlLeft || ctrlRight) {
+        meta |= kMetaCtrlOn;
+        if (ctrlLeft) {
+            meta |= kMetaCtrlLeftOn;
+        }
+        if (ctrlRight) {
+            meta |= kMetaCtrlRightOn;
+        }
+    }
+    if (metaLeft || metaRight) {
+        meta |= kMetaMetaOn;
+        if (metaLeft) {
+            meta |= kMetaMetaLeftOn;
+        }
+        if (metaRight) {
+            meta |= kMetaMetaRightOn;
+        }
+    }
+    if (capsLock) {
+        meta |= kMetaCapsLockOn;
+    }
+    if (numLock) {
+        meta |= kMetaNumLockOn;
+    }
+    if (scrollLock) {
+        meta |= kMetaScrollLockOn;
+    }
+    return meta;
+}
+
+std::optional<std::uint32_t> androidKeycodeForVirtualKey(std::uint32_t vkCode, bool extended) noexcept
+{
+    if (vkCode >= 'A' && vkCode <= 'Z') {
+        return 29U + (vkCode - 'A');
+    }
+    if (vkCode >= '0' && vkCode <= '9') {
+        return 7U + (vkCode - '0');
+    }
+    if (vkCode >= VK_F1 && vkCode <= VK_F12) {
+        return 131U + (vkCode - VK_F1);
+    }
+    if (vkCode >= VK_NUMPAD0 && vkCode <= VK_NUMPAD9) {
+        return 144U + (vkCode - VK_NUMPAD0);
+    }
+    switch (vkCode) {
+    case VK_BACK:
+        return 67U;
+    case VK_TAB:
+        return 61U;
+    case VK_RETURN:
+        return extended ? 160U : 66U;
+    case VK_ESCAPE:
+        return 111U;
+    case VK_SPACE:
+        return 62U;
+    case VK_PRIOR:
+        return 92U;
+    case VK_NEXT:
+        return 93U;
+    case VK_END:
+        return 123U;
+    case VK_HOME:
+        return 122U;
+    case VK_LEFT:
+        return 21U;
+    case VK_UP:
+        return 19U;
+    case VK_RIGHT:
+        return 22U;
+    case VK_DOWN:
+        return 20U;
+    case VK_INSERT:
+        return 124U;
+    case VK_DELETE:
+        return 112U;
+    case VK_SNAPSHOT:
+        return 120U;
+    case VK_PAUSE:
+        return 121U;
+    case VK_CAPITAL:
+        return 115U;
+    case VK_NUMLOCK:
+        return 143U;
+    case VK_SCROLL:
+        return 116U;
+    case VK_LSHIFT:
+        return 59U;
+    case VK_RSHIFT:
+        return 60U;
+    case VK_SHIFT:
+        return 59U;
+    case VK_LCONTROL:
+        return 113U;
+    case VK_RCONTROL:
+        return 114U;
+    case VK_CONTROL:
+        return 113U;
+    case VK_LMENU:
+        return 57U;
+    case VK_RMENU:
+        return 58U;
+    case VK_MENU:
+        return 57U;
+    case VK_LWIN:
+        return 117U;
+    case VK_RWIN:
+        return 118U;
+    case VK_APPS:
+        return 82U;
+    case VK_OEM_COMMA:
+        return 55U;
+    case VK_OEM_PERIOD:
+        return 56U;
+    case VK_OEM_MINUS:
+        return 69U;
+    case VK_OEM_PLUS:
+        return 70U;
+    case VK_OEM_4:
+        return 71U;
+    case VK_OEM_6:
+        return 72U;
+    case VK_OEM_5:
+        return 73U;
+    case VK_OEM_1:
+        return 74U;
+    case VK_OEM_7:
+        return 75U;
+    case VK_OEM_2:
+        return 76U;
+    case VK_OEM_3:
+        return 68U;
+    case VK_DIVIDE:
+        return 154U;
+    case VK_MULTIPLY:
+        return 155U;
+    case VK_SUBTRACT:
+        return 156U;
+    case VK_ADD:
+        return 157U;
+    case VK_DECIMAL:
+        return 158U;
+    case VK_VOLUME_UP:
+        return 24U;
+    case VK_VOLUME_DOWN:
+        return 25U;
+    case VK_VOLUME_MUTE:
+        return 164U;
+    default:
+        return std::nullopt;
+    }
+}
+
+bool isEscapeCaptureChord(std::uint32_t vkCode, bool down, const KeyModifiers& modifiers) noexcept
+{
+    return down && vkCode == VK_CAPITAL && modifiers.anyCtrl() && modifiers.anyAlt();
+}
+
+struct SystemKeyCapture::Impl {
+    static inline std::atomic<Impl*> s_current{nullptr};
+
+    std::mutex mutex;
+    std::uintptr_t target = 0;
+    KeyCallback onKey;
+    EscapeCallback onEscape;
+    KeyModifiers modifiers;
+    std::map<std::uint32_t, int> held;
+    std::atomic<bool> active{false};
+    std::atomic<DWORD> threadId{0};
+    std::thread thread;
+
+    void releaseHeld(const KeyCallback& callback)
+    {
+        if (!callback || held.empty()) {
+            held.clear();
+            modifiers = {};
+            return;
+        }
+        const std::map<std::uint32_t, int> copy = std::exchange(held, {});
+        modifiers = {};
+        for (const auto& [keycode, unused] : copy) {
+            (void)unused;
+            callback(ForwardedKeyEvent{.keycode = keycode, .metaState = 0, .down = false, .repeat = 0});
+        }
+    }
+
+    static LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam)
+    {
+        Impl* self = s_current.load(std::memory_order_acquire);
+        if (self == nullptr || code != HC_ACTION || lParam == 0) {
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+        const auto* info = reinterpret_cast<const KBDLLHOOKSTRUCT*>(lParam);
+        if ((info->flags & LLKHF_INJECTED) != 0) {
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+
+        std::uintptr_t targetWindow = 0;
+        KeyCallback keyCallback;
+        EscapeCallback escapeCallback;
+        {
+            const std::scoped_lock lock(self->mutex);
+            targetWindow = self->target;
+            keyCallback = self->onKey;
+            escapeCallback = self->onEscape;
+        }
+        if (targetWindow == 0 || !isInFront(targetWindow)) {
+            self->releaseHeld(keyCallback);
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+
+        const bool down = wParam == WM_KEYDOWN || wParam == WM_SYSKEYDOWN;
+        const bool up = wParam == WM_KEYUP || wParam == WM_SYSKEYUP;
+        if (!down && !up) {
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+
+        const std::uint32_t vk = info->vkCode;
+        const bool extended = (info->flags & LLKHF_EXTENDED) != 0;
+
+        KeyModifiers mods = syncModifiers(self->modifiers);
+        if (vk == VK_DELETE && down && mods.anyCtrl() && mods.anyAlt()) {
+            self->releaseHeld(keyCallback);
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        }
+        if (isEscapeCaptureChord(vk, down, mods)) {
+            self->releaseHeld(keyCallback);
+            if (escapeCallback) {
+                escapeCallback();
+            }
+            return 1;
+        }
+        updateModifier(mods, vk, down);
+        self->modifiers = mods;
+
+        const std::optional<std::uint32_t> keycode = androidKeycodeForVirtualKey(vk, extended);
+        if (keycode && keyCallback) {
+            if (down) {
+                auto [it, inserted] = self->held.emplace(*keycode, 0);
+                if (!inserted) {
+                    ++it->second;
+                }
+                keyCallback(ForwardedKeyEvent{.keycode = *keycode,
+                                              .metaState = mods.androidMetaState(),
+                                              .down = true,
+                                              .repeat = it->second});
+            } else {
+                self->held.erase(*keycode);
+                keyCallback(ForwardedKeyEvent{.keycode = *keycode,
+                                              .metaState = mods.androidMetaState(),
+                                              .down = false,
+                                              .repeat = 0});
+            }
+        }
+        return 1;
+    }
+
+    void run(std::promise<void> ready)
+    {
+        MSG msg{};
+        PeekMessageW(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
+        threadId.store(GetCurrentThreadId(), std::memory_order_release);
+        s_current.store(this, std::memory_order_release);
+        HHOOK hook = SetWindowsHookExW(WH_KEYBOARD_LL, &Impl::hookProc, GetModuleHandleW(nullptr), 0);
+        active.store(hook != nullptr, std::memory_order_release);
+        ready.set_value();
+        if (hook != nullptr) {
+            while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            UnhookWindowsHookEx(hook);
+        }
+        KeyCallback keyCallback;
+        {
+            const std::scoped_lock lock(mutex);
+            keyCallback = onKey;
+        }
+        releaseHeld(keyCallback);
+        active.store(false, std::memory_order_release);
+        s_current.store(nullptr, std::memory_order_release);
+        threadId.store(0, std::memory_order_release);
+    }
+};
+
+SystemKeyCapture::SystemKeyCapture()
+    : m_impl(std::make_unique<Impl>())
+{
+}
+
+SystemKeyCapture::~SystemKeyCapture()
+{
+    stop();
+}
+
+void SystemKeyCapture::setTarget(std::uintptr_t window, KeyCallback onKey, EscapeCallback onEscape)
+{
+    if (window == 0) {
+        stop();
+        return;
+    }
+    {
+        const std::scoped_lock lock(m_impl->mutex);
+        m_impl->target = window;
+        m_impl->onKey = std::move(onKey);
+        m_impl->onEscape = std::move(onEscape);
+    }
+    if (!m_impl->thread.joinable()) {
+        std::promise<void> ready;
+        std::future<void> started = ready.get_future();
+        m_impl->thread = std::thread([impl = m_impl.get(), p = std::move(ready)]() mutable { impl->run(std::move(p)); });
+        started.wait();
+    }
+}
+
+void SystemKeyCapture::stop()
+{
+    {
+        const std::scoped_lock lock(m_impl->mutex);
+        m_impl->target = 0;
+    }
+    if (const DWORD tid = m_impl->threadId.load(std::memory_order_acquire); tid != 0) {
+        PostThreadMessageW(tid, WM_QUIT, 0, 0);
+    }
+    if (m_impl->thread.joinable()) {
+        m_impl->thread.join();
+    }
+    {
+        const std::scoped_lock lock(m_impl->mutex);
+        m_impl->onKey = {};
+        m_impl->onEscape = {};
+    }
+}
+
+bool SystemKeyCapture::active() const noexcept
+{
+    return m_impl->active.load(std::memory_order_acquire);
+}
+
+}

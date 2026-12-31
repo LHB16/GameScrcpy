@@ -1402,6 +1402,10 @@ TEST_CASE("saved window sizes and phone status customization survive save and lo
     settings.display.phoneStatusPinned = true;
     settings.display.phoneStatusX = 250;
     settings.display.phoneStatusY = 750;
+    settings.display.statsDrawerPinned = true;
+    settings.display.statsDrawerX = 400;
+    settings.display.statsDrawerY = 200;
+    settings.display.noPictureMouseScale = 75;
     const Loaded<Settings> loaded = load<Settings>(save(settings));
     CHECK(loaded.usable);
     CHECK(loaded.diagnostics.empty());

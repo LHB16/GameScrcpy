@@ -4781,6 +4781,12 @@ void DeviceManager::openMirror(Row& row)
                 }
                 sendKey(serial, keycode, metaState, down, repeat);
             });
+    connect(row.mirror, &MirrorWindow::systemKeyForwarded, this,
+            [this, serial](int keycode, int metaState, bool down, int repeat) {
+                sendKey(serial, keycode, metaState, down, repeat);
+            });
+    connect(row.mirror, &MirrorWindow::cursorConfineEscapeRequested, this,
+            [this, serial] { setCursorConfined(serial, false); });
     connect(row.mirror, &MirrorWindow::textInputFinished, this, [this, serial] {
         if (const int at = indexOf(serial); at >= 0) {
             m_rows[static_cast<std::size_t>(at)].inputBox.left();
@@ -4893,6 +4899,7 @@ void DeviceManager::openMirror(Row& row)
         showNoPicture(row);
     }
     if (row.picture == settings::PictureSource::None && row.controller != nullptr) {
+        row.controller->setMouseScale(display.noPictureMouseScale);
         connect(row.mirror, &MirrorWindow::mouseMoved, this, [this, serial](int dx, int dy) {
             const int at = indexOf(serial);
             if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
@@ -4903,6 +4910,18 @@ void DeviceManager::openMirror(Row& row)
             const int at = indexOf(serial);
             if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
                 m_rows[static_cast<std::size_t>(at)].controller->setMouseButtons(buttons);
+            }
+        });
+        connect(row.mirror, &MirrorWindow::mouseRecenter, this, [this, serial](int x, int y) {
+            const int at = indexOf(serial);
+            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
+                m_rows[static_cast<std::size_t>(at)].controller->recenterMouse(x, y);
+            }
+        });
+        connect(row.mirror, &MirrorWindow::mouseParked, this, [this, serial] {
+            const int at = indexOf(serial);
+            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
+                m_rows[static_cast<std::size_t>(at)].controller->parkMouse();
             }
         });
     }
@@ -5798,7 +5817,8 @@ void DeviceManager::setCursorConfined(const QString& serial, bool confined)
         return;
     }
     row.mirror->setCursorConfined(confined);
-    row.mirror->showToast(confined ? tr("Mouse confined to screen") : tr("Mouse free"),
+    row.mirror->showToast(confined ? tr("Mouse & all keys locked (Ctrl+Alt+CapsLock to release)")
+                                   : tr("Mouse & keys released"),
                           confined ? QStringLiteral("lock") : QStringLiteral("unlock"));
     rowChanged(index);
 }
@@ -11451,6 +11471,7 @@ void DeviceManager::applyLiveSettingsNow()
             row.controller->setVideoPriority(effective.video.priority);
             row.controller->setShowTouches(effective.display.showTouches);
             row.controller->setAudioDelay(std::chrono::milliseconds(effective.audio.delayMs));
+            row.controller->setMouseScale(effective.display.noPictureMouseScale);
         }
         const session::TransportChoice wanted = transportOf(row, globalMethod);
         if (wanted != row.transport) {

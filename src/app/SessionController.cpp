@@ -5,6 +5,7 @@
 
 #include <gs/base/BuildInfo.h>
 #include <gs/base/Reaper.h>
+#include <gs/input/TouchFrameBuilder.h>
 #include <gs/media/AudioPlayer.h>
 #include <gs/media/LumaSampler.h>
 #include <gs/media/Thumbnailer.h>
@@ -808,6 +809,7 @@ SessionController::SessionController(adb::AdbClient adb, QString serial,
       m_bridge(std::make_unique<Bridge>(*this))
 {
     connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, &SessionController::computerClipboardChanged);
+    connect(&m_mouseTimer, &QTimer::timeout, this, [this] { flushMouse(); });
     m_latencyPoll.setInterval(kLatencyPollInterval); // source-rule-allow R9: the latency test pings at a fixed rate to show a live average
     connect(&m_latencyPoll, &QTimer::timeout, this, &SessionController::pollLatency);
     connect(this, &SessionController::refused, this,
@@ -928,6 +930,11 @@ SessionController::~SessionController()
 void SessionController::releaseSession()
 {
     m_mouseReady = false;
+    m_mouseTimer.stop();
+    m_mouseMerge.reset();
+    m_mouseFracX = 0.0;
+    m_mouseFracY = 0.0;
+    m_mouseSentAt = {};
     endClipboardReads();
     m_clipboardAsked = false;
     m_channel->detach();
@@ -1837,9 +1844,18 @@ void SessionController::applyMouse()
         return;
     }
     m_mouseButtons = 0;
+    m_mouseMerge.reset();
+    m_mouseFracX = 0.0;
+    m_mouseFracY = 0.0;
+    m_mouseSentAt = {};
     m_session->send(uhidMouseCreate());
     m_mouseReady = true;
     qInfo("%s shows no picture: a virtual mouse on the phone follows this computer's mouse", qUtf8Printable(m_serial));
+}
+
+void SessionController::setMouseScale(int percent)
+{
+    m_mouseScale = std::clamp(percent, 10, 200) / 100.0;
 }
 
 void SessionController::moveMouse(int dx, int dy)
@@ -1847,17 +1863,106 @@ void SessionController::moveMouse(int dx, int dy)
     if (!m_session || !m_mouseReady || (dx == 0 && dy == 0)) {
         return;
     }
-    m_session->send(uhidMouseReport(m_mouseButtons, dx, dy, 0, 0));
+    m_mouseMerge.addMotion(dx, dy);
+    flushMouse();
 }
 
 void SessionController::setMouseButtons(int buttons)
 {
-    const auto next = static_cast<std::uint8_t>(buttons & 0x1F);
-    if (!m_session || !m_mouseReady || next == m_mouseButtons) {
+    if (!m_session || !m_mouseReady) {
         return;
     }
-    m_mouseButtons = next;
-    m_session->send(uhidMouseReport(m_mouseButtons, 0, 0, 0, 0));
+    m_mouseMerge.setButtons(static_cast<std::uint32_t>(buttons & 0x1F));
+    flushMouse();
+}
+
+void SessionController::recenterMouse(int x, int y)
+{
+    if (!m_session || !m_mouseReady) {
+        return;
+    }
+    m_mouseFracX = 0.0;
+    m_mouseFracY = 0.0;
+    m_mouseMerge.recenter(x, y);
+    flushMouse();
+}
+
+void SessionController::parkMouse()
+{
+    if (!m_session || !m_mouseReady) {
+        return;
+    }
+    m_mouseFracX = 0.0;
+    m_mouseFracY = 0.0;
+    m_mouseMerge.park();
+    flushMouse();
+}
+
+bool SessionController::sendMouseStep(const MouseStep& step)
+{
+    if (!m_session || !m_mouseReady) {
+        return false;
+    }
+    const auto nextButtons = static_cast<std::uint8_t>(step.buttons & 0x1F);
+    const bool cornerPark = step.dx == -kMostMouseDelta && step.dy == -kMostMouseDelta;
+    int outDx = step.dx;
+    int outDy = step.dy;
+    const auto now = std::chrono::steady_clock::now();
+    if (cornerPark) {
+        m_mouseFracX = 0.0;
+        m_mouseFracY = 0.0;
+        m_mouseSentAt = {};
+    } else if (step.dx != 0 || step.dy != 0) {
+        double dt = 0.016;
+        if (m_mouseSentAt != std::chrono::steady_clock::time_point{}) {
+            dt = std::clamp(std::chrono::duration<double>(now - m_mouseSentAt).count(), 0.004, 0.050);
+        }
+        m_mouseSentAt = now;
+        const auto [adjX, adjY] = unaccelerateMouse(step.dx, step.dy, dt, m_mouseScale);
+        m_mouseFracX += adjX;
+        m_mouseFracY += adjY;
+        outDx = static_cast<int>(std::trunc(m_mouseFracX));
+        outDy = static_cast<int>(std::trunc(m_mouseFracY));
+        m_mouseFracX -= outDx;
+        m_mouseFracY -= outDy;
+    }
+    if (outDx == 0 && outDy == 0 && nextButtons == m_mouseButtons) {
+        return true;
+    }
+    m_mouseButtons = nextButtons;
+    m_session->send(uhidMouseReport(m_mouseButtons, outDx, outDy, 0, 0));
+    return true;
+}
+
+void SessionController::flushMouse()
+{
+    if (!m_session || !m_mouseReady) {
+        m_mouseTimer.stop();
+        m_mouseMerge.reset();
+        return;
+    }
+    const Microseconds tick = input::pacingTickFor(m_channel->refreshHz(), m_channel->touchRateHz());
+    m_mouseMerge.setTick(tick);
+    const auto interval = std::chrono::milliseconds{std::max<std::int64_t>(1, (tick.count() + 999) / 1000)};
+    if (m_mouseTimer.intervalAsDuration() != interval) {
+        m_mouseTimer.setInterval(interval); // source-rule-allow R9: the merged mouse steps go out on the next tick and the moves start the timer
+    }
+    while (const std::optional<MouseStep> step = m_mouseMerge.take()) {
+        if (!sendMouseStep(*step)) {
+            m_mouseMerge.restore();
+            if (!m_mouseTimer.isActive()) {
+                m_mouseTimer.start();
+            }
+            return;
+        }
+    }
+    if (m_mouseMerge.busy()) {
+        if (!m_mouseTimer.isActive()) {
+            m_mouseTimer.start();
+        }
+    } else {
+        m_mouseTimer.stop();
+    }
 }
 
 }

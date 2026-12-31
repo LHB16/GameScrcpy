@@ -984,6 +984,10 @@ int main(int argc, char* argv[])
         auto* mirror = qobject_cast<gs::app::MirrorWindow*>(&window);
         return mirror != nullptr && mirror->handleEscape();
     });
+    shortcutDispatcher.setForwardAll([](const QQuickWindow& window) {
+        const auto* mirror = qobject_cast<const gs::app::MirrorWindow*>(&window);
+        return mirror != nullptr && mirror->cursorConfined();
+    });
     app.installEventFilter(&shortcutDispatcher);
     globalHotkeys.setCommands(&commands);
     gs::app::GlobalSearch globalSearch;

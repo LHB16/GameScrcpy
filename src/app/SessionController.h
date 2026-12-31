@@ -3,6 +3,7 @@
 #include "AoaTouchSink.h"
 #include "ControlChannel.h"
 #include "LatencyMeter.h"
+#include "PointerMerge.h"
 #include "SessionMetrics.h"
 #include "Settings.h"
 #include "TouchMethods.h"
@@ -90,6 +91,9 @@ public:
     void pressKey(std::uint32_t keycode);
     void moveMouse(int dx, int dy);
     void setMouseButtons(int buttons);
+    void recenterMouse(int x, int y);
+    void parkMouse();
+    void setMouseScale(int percent);
     void setAudioMuted(bool muted);
     void setAudioVolume(float volume);
     void setAudioDelay(std::chrono::milliseconds delay);
@@ -241,6 +245,14 @@ private:
     std::atomic<bool> m_autoScreenOffPending{false};
     bool m_mouseReady = false;
     std::uint8_t m_mouseButtons = 0;
+    double m_mouseScale = 1.0;
+    double m_mouseFracX = 0.0;
+    double m_mouseFracY = 0.0;
+    std::chrono::steady_clock::time_point m_mouseSentAt{};
+    PointerMerge m_mouseMerge;
+    QTimer m_mouseTimer;
+    void flushMouse();
+    bool sendMouseStep(const MouseStep& step);
     protocol::OrientationMode m_orientation = protocol::OrientationMode::Follow;
     protocol::VideoPriority m_videoPriority = protocol::VideoPriority::Balanced;
     bool m_statusReports = false;

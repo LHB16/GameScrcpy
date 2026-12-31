@@ -34,6 +34,7 @@ public:
     using TopicOf = std::function<QString(const QQuickWindow&)>;
     using EscapeHeld = std::function<bool(const QQuickWindow&)>;
     using EscapeAction = std::function<bool(QQuickWindow&)>;
+    using ForwardAll = std::function<bool(const QQuickWindow&)>;
 
     ShortcutDispatcher(Commands& commands, WindowOf windowOf, QObject* parent = nullptr);
 
@@ -42,6 +43,7 @@ public:
     void setHelpTopic(TopicOf topicOf) { m_topicOf = std::move(topicOf); }
     void setEscapeHeld(EscapeHeld held) { m_escapeHeld = std::move(held); }
     void setEscapeAction(EscapeAction action) { m_escapeAction = std::move(action); }
+    void setForwardAll(ForwardAll forwardAll) { m_forwardAll = std::move(forwardAll); }
 
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
@@ -56,6 +58,7 @@ private:
     TopicOf m_topicOf;
     EscapeHeld m_escapeHeld;
     EscapeAction m_escapeAction;
+    ForwardAll m_forwardAll;
     QSet<quint32> m_held;
 };
 

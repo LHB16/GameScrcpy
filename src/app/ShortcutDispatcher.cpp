@@ -104,6 +104,9 @@ bool ShortcutDispatcher::mouseButton(QQuickWindow& window, const QMouseEvent& mo
         return false;
     }
     const WindowTarget windowTarget = m_windowOf ? m_windowOf(window) : WindowTarget{};
+    if (m_forwardAll && m_forwardAll(window)) {
+        return false;
+    }
     const QString id = m_commands.match(keys, windowTarget.scope);
     if (id.isEmpty()) {
         return false;
@@ -156,6 +159,9 @@ bool ShortcutDispatcher::eventFilter(QObject* watched, QEvent* event)
     }
     const WindowTarget windowTarget = m_windowOf ? m_windowOf(*window) : WindowTarget{};
     const QString id = m_commands.match(Commands::keysOf(*key), windowTarget.scope);
+    if (m_forwardAll && m_forwardAll(*window) && id != u"mirror.confineCursor") {
+        return false;
+    }
     if (id.isEmpty()) {
         if (!escape || !windowTarget.mirror || !m_escapeAction ||
             (m_blocked && m_blocked(windowTarget.device, *key))) {

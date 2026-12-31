@@ -72,6 +72,7 @@ gs_add_unit_test(gs_platform_tests
         unit/platform/SpeechTests.cpp
         unit/platform/StackWalkTests.cpp
         unit/platform/StreamingPowerTests.cpp
+        unit/platform/SystemKeyCaptureTests.cpp
         unit/platform/TextReaderTests.cpp
         unit/platform/UdpSocketTests.cpp
         unit/platform/UsbTests.cpp
