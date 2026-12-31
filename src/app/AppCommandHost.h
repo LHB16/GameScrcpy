@@ -42,6 +42,7 @@ public:
     void focusToolbar(const QString& serial) override;
     void setKeymap(const QString& serial, bool on) override;
     void setCameraLocked(const QString& serial, bool locked) override;
+    void setCursorConfined(const QString& serial, bool confined) override;
     void setKeyHints(const QString& serial, bool shown) override;
     void stepProfile(const QString& serial, int step) override;
     void endWireless(const QString& serial) override;

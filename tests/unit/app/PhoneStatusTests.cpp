@@ -149,3 +149,21 @@ TEST_CASE("phone status: turning it on for one phone is remembered for that phon
         CHECK_FALSE(settings.effective(phone.toStdString()).display.phoneStatus);
     }
 }
+
+TEST_CASE("phone status: custom field lists filter and append telemetry items")
+{
+    CHECK(PhoneStatus::parseTokens(QStringLiteral(" battery , cpu, battery, , temp ")) ==
+          QStringList{QStringLiteral("battery"), QStringLiteral("cpu"), QStringLiteral("temp")});
+    CHECK_FALSE(PhoneStatus::needsTelemetry(QStringLiteral("battery,charging,temp,cpu")));
+    CHECK(PhoneStatus::needsTelemetry(QStringLiteral("battery,fps")));
+    CHECK(PhoneStatus::needsTelemetry(QStringLiteral("ram")));
+
+    const PhoneStatus status = PhoneStatus::of(reported(82, true, 365, 230));
+    QVariantMap telemetry;
+    telemetry.insert(QStringLiteral("fpsValue"), QStringLiteral("60"));
+    telemetry.insert(QStringLiteral("ramValue"), QStringLiteral("55"));
+    telemetry.insert(QStringLiteral("latencyValue"), QStringLiteral("—"));
+    CHECK(status.textFor(QStringLiteral("battery,temp,fps,ram,latency"), telemetry) ==
+          QStringLiteral("82% · 36.5 °C · 60 fps · RAM 55%"));
+    CHECK(status.textFor(QString(), telemetry).isEmpty());
+}

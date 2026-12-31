@@ -75,6 +75,14 @@ bool modifierKey(int key)
     }
 }
 
+bool blockedShortcutKey(int key, Qt::KeyboardModifiers modifiers)
+{
+    if (key == Qt::Key_CapsLock) {
+        return !modifiers.testAnyFlags(Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    }
+    return modifierKey(key);
+}
+
 bool overlaps(CommandScope a, CommandScope b)
 {
     return scopesOverlap(a, b);
@@ -244,7 +252,8 @@ QKeyCombination Commands::parseKeys(const QString& portable)
         return {};
     }
     const QKeyCombination keys = sequence[0];
-    if (!bound(keys) || modifierKey(keys.key()) || (keys.keyboardModifiers() & ~kShortcutModifiers).toInt() != 0) {
+    if (!bound(keys) || blockedShortcutKey(keys.key(), keys.keyboardModifiers()) ||
+        (keys.keyboardModifiers() & ~kShortcutModifiers).toInt() != 0) {
         return {};
     }
     return keys;
@@ -277,7 +286,7 @@ QKeyCombination Commands::keysOf(const QKeyEvent& event)
     if ((virtualKey >= '0' && virtualKey <= '9') || (virtualKey >= 'A' && virtualKey <= 'Z')) {
         key = static_cast<int>(virtualKey);
     }
-    if (key == 0 || key == Qt::Key_unknown || modifierKey(key)) {
+    if (key == 0 || key == Qt::Key_unknown || blockedShortcutKey(key, event.modifiers())) {
         return {};
     }
     return QKeyCombination(event.modifiers() & kShortcutModifiers, static_cast<Qt::Key>(key));

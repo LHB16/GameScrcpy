@@ -61,6 +61,9 @@ class ProfileEditor : public QObject
     Q_PROPERTY(QObject* shownLogic READ shownLogic NOTIFY logicScopeChanged FINAL)
     Q_PROPERTY(bool gamepadPassthrough READ gamepadPassthrough NOTIFY changed FINAL)
     Q_PROPERTY(bool portrait READ portrait NOTIFY changed FINAL)
+    Q_PROPERTY(QVariantList sizeLayouts READ sizeLayouts NOTIFY changed FINAL)
+    Q_PROPERTY(int screenWidth READ screenWidth NOTIFY changed FINAL)
+    Q_PROPERTY(int screenHeight READ screenHeight NOTIFY changed FINAL)
     Q_PROPERTY(QStringList handedOver READ handedOver NOTIFY handedOverChanged FINAL)
     Q_PROPERTY(QUrl gamePicture READ gamePicture NOTIFY gamePictureChanged FINAL)
     Q_PROPERTY(QString gamePictureNote READ gamePictureNote NOTIFY gamePictureChanged FINAL)
@@ -210,6 +213,12 @@ public:
         return profile().meta.orientation == input::Orientation::Portrait;
     }
     Q_INVOKABLE bool setPortrait(bool on);
+    [[nodiscard]] QVariantList sizeLayouts() const;
+    [[nodiscard]] int screenWidth() const noexcept;
+    [[nodiscard]] int screenHeight() const noexcept;
+    Q_INVOKABLE bool saveSizeLayout(int width, int height);
+    Q_INVOKABLE bool applySizeLayout(int width, int height);
+    Q_INVOKABLE bool removeSizeLayout(int width, int height);
 
 signals:
     void changed();

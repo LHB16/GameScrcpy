@@ -1351,3 +1351,29 @@ TEST_CASE("R12: a settings file from a newer GameScrcpy keeps the startup record
     CHECK(startup.writes == 0);
     CHECK(startup.removals == 0);
 }
+
+TEST_CASE("skipAllTours marks every built-in tour and startup hint as seen")
+{
+    const TemporaryDirectory directory;
+    AppSettings settings(directory.path());
+    CHECK_FALSE(settings.tourSeen(QStringLiteral("welcome")));
+    CHECK_FALSE(settings.tourSeen(QStringLiteral("mirror")));
+    CHECK_FALSE(settings.mirrorToolbarHintShown());
+    CHECK_FALSE(settings.setupGuideShown());
+
+    settings.markTourChapterSeen(QStringLiteral("welcome"), QStringLiteral("intro"));
+    settings.skipAllTours();
+
+    CHECK(settings.tourSeen(QStringLiteral("welcome")));
+    CHECK(settings.tourSeen(QStringLiteral("devices")));
+    CHECK(settings.tourSeen(QStringLiteral("mirror")));
+    CHECK(settings.tourSeen(QStringLiteral("keymap")));
+    CHECK(settings.tourSeen(QStringLiteral("logic")));
+    CHECK(settings.tourSeen(QStringLiteral("profiles")));
+    CHECK(settings.tourSeen(QStringLiteral("tasks")));
+    CHECK(settings.tourSeen(QStringLiteral("extensions")));
+    CHECK(settings.tourSeen(QStringLiteral("settings")));
+    CHECK(settings.tourSeen(QStringLiteral("assistant")));
+    CHECK(settings.mirrorToolbarHintShown());
+    CHECK(settings.setupGuideShown());
+}

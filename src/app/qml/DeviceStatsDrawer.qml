@@ -13,9 +13,82 @@ Item {
     property bool open: false
     property PhoneTelemetry telemetry: null
     property real maxHeight: 0
+    property bool settingsOpen: false
+
+    readonly property string fieldsSetting: String(AppSettings.values["display.phoneStatusFields"] ?? "battery,charging,temp,cpu")
+    readonly property string chartsSetting: String(AppSettings.values["display.phoneStatusCharts"]
+                                                   ?? "fps,bitrate,latency,cpu,cpuFreq,ram,battery,temp,refresh,net")
+    readonly property bool barPinned: AppSettings.values["display.phoneStatusPinned"] === true
+
+    readonly property var fieldOptions: [
+        { key: "battery", label: qsTr("Battery") },
+        { key: "charging", label: qsTr("Charging") },
+        { key: "temp", label: qsTr("Temp") },
+        { key: "cpu", label: qsTr("CPU") },
+        { key: "ram", label: qsTr("RAM") },
+        { key: "fps", label: qsTr("FPS") },
+        { key: "bitrate", label: qsTr("Bitrate") },
+        { key: "latency", label: qsTr("Latency") },
+        { key: "refresh", label: qsTr("Hz") },
+        { key: "net", label: qsTr("Network") }
+    ]
+
+    readonly property var chartOptions: [
+        { key: "fps", label: qsTr("Stream FPS") },
+        { key: "bitrate", label: qsTr("Bitrate") },
+        { key: "latency", label: qsTr("Latency") },
+        { key: "cpu", label: qsTr("CPU load") },
+        { key: "cpuFreq", label: qsTr("CPU clock") },
+        { key: "ram", label: qsTr("RAM") },
+        { key: "battery", label: qsTr("Battery & charge") },
+        { key: "temp", label: qsTr("Temperature") },
+        { key: "refresh", label: qsTr("Refresh rate") },
+        { key: "net", label: qsTr("Phone network") }
+    ]
+
+    readonly property int visibleChartCount: {
+        let count = 0
+        for (const item of root.chartOptions) {
+            if (root.chartShown(item.key))
+                ++count
+        }
+        return count
+    }
 
     signal closeRequested()
     signal popOutRequested()
+
+    function tokenList(raw: string): var {
+        const out = []
+        for (const part of raw.split(",")) {
+            const trimmed = part.trim()
+            if (trimmed !== "" && !out.includes(trimmed))
+                out.push(trimmed)
+        }
+        return out
+    }
+
+    function hasToken(raw: string, key: string): bool {
+        return root.tokenList(raw).includes(key)
+    }
+
+    function toggleToken(settingPath: string, raw: string, key: string) {
+        const list = root.tokenList(raw)
+        const at = list.indexOf(key)
+        if (at >= 0)
+            list.splice(at, 1)
+        else
+            list.push(key)
+        AppSettings.setValue(settingPath, list.join(","))
+    }
+
+    function fieldShown(key: string): bool {
+        return root.hasToken(root.fieldsSetting, key)
+    }
+
+    function chartShown(key: string): bool {
+        return root.hasToken(root.chartsSetting, key)
+    }
 
     function toneColor(tone: string, normalColor: color): color {
         if (tone === "danger")
@@ -98,6 +171,64 @@ Item {
         Accessible.role: Accessible.Button
         Accessible.name: btn.text !== "" ? btn.text : btn.toolTip
         Accessible.onPressAction: btn.clicked()
+    }
+
+    component OptionChip: Item {
+        id: chip
+
+        required property string label
+        property bool checked: false
+
+        signal toggled()
+
+        implicitHeight: Theme.size.pill
+        implicitWidth: chipRow.implicitWidth + 2 * Theme.space.xs
+
+        Rectangle {
+            anchors.fill: parent
+            radius: Theme.radius.sm
+            color: chip.checked ? Theme.alpha(Theme.glass.onPictureOk, Theme.size.sparkArea)
+                 : chipMouse.containsMouse ? Theme.glass.onPictureEdge
+                 : Theme.glass.noPictureCard
+            border.width: Theme.size.stroke
+            border.color: chip.checked ? Theme.alpha(Theme.glass.onPictureOk, 0.5)
+                        : Theme.glass.onPictureEdge
+        }
+
+        RowLayout {
+            id: chipRow
+
+            anchors.centerIn: parent
+            spacing: Theme.space.xxs
+
+            Icon {
+                visible: chip.checked
+                name: "check"
+                size: Theme.size.iconTiny
+                color: Theme.glass.onPictureOk
+            }
+
+            Text {
+                textFormat: Text.PlainText
+                text: chip.label
+                color: chip.checked ? Theme.glass.onPictureText : Theme.alpha(Theme.glass.onPictureText, 0.68)
+                font: Theme.type.cap.font
+            }
+        }
+
+        MouseArea {
+            id: chipMouse
+
+            anchors.fill: parent
+            hoverEnabled: true
+            cursorShape: Qt.PointingHandCursor
+            onClicked: chip.toggled()
+        }
+
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: chip.label
+        Accessible.checked: chip.checked
+        Accessible.onPressAction: chip.toggled()
     }
 
     component MetricRow: Rectangle {
@@ -229,34 +360,14 @@ Item {
                 Layout.fillWidth: true
                 spacing: Theme.space.xxs
 
-                RowLayout {
+                Text {
+                    objectName: "statsDrawerTitle"
                     Layout.fillWidth: true
-                    spacing: Theme.space.xs
-
-                    Text {
-                        objectName: "statsDrawerTitle"
-                        textFormat: Text.PlainText
-                        text: qsTr("Device stats")
-                        color: Theme.glass.onPictureText
-                        font: Theme.type.capMedium.font
-                        elide: Text.ElideRight
-                    }
-
-                    StatusPill {
-                        onPicture: true
-                        text: root.telemetry === null || !root.telemetry.online ? qsTr("Offline")
-                              : root.telemetry.paused ? qsTr("Paused") : qsTr("Live")
-                        tone: root.telemetry === null || !root.telemetry.online ? "idle"
-                              : root.telemetry.paused ? "warn" : "ok"
-                    }
-
-                    StatusPill {
-                        objectName: "statsDrawerLogPill"
-                        onPicture: true
-                        visible: root.telemetry !== null && root.telemetry.logging
-                        text: root.telemetry !== null ? qsTr("REC %1").arg(root.telemetry.loggedSamples) : ""
-                        tone: "bad"
-                    }
+                    textFormat: Text.PlainText
+                    text: qsTr("Device stats")
+                    color: Theme.glass.onPictureText
+                    font: Theme.type.capMedium.font
+                    elide: Text.ElideRight
                 }
 
                 Text {
@@ -269,6 +380,14 @@ Item {
                     font: Theme.type.cap.font
                     elide: Text.ElideRight
                 }
+            }
+
+            DrawerButton {
+                objectName: "statsDrawerSettingsButton"
+                active: root.settingsOpen
+                iconName: "sliders"
+                toolTip: qsTr("Customize bar and charts")
+                onClicked: root.settingsOpen = !root.settingsOpen
             }
 
             DrawerButton {
@@ -286,39 +405,109 @@ Item {
             }
         }
 
-        RowLayout {
+        Rectangle {
+            objectName: "statsDrawerSettingsPanel"
             Layout.fillWidth: true
-            spacing: Theme.space.xs
+            visible: root.settingsOpen
+            radius: Theme.radius.sm
+            color: Theme.glass.noPictureCard
+            border.width: Theme.size.stroke
+            border.color: Theme.glass.onPictureEdge
+            implicitHeight: settingsCol.implicitHeight + 2 * Theme.space.xs
 
-            DrawerButton {
-                objectName: "statsDrawerLogButton"
-                Layout.fillWidth: true
-                danger: root.telemetry !== null && root.telemetry.logging
-                iconName: root.telemetry !== null && root.telemetry.logging ? "stop" : "record"
-                text: root.telemetry !== null && root.telemetry.logging ? qsTr("Stop log") : qsTr("Start log")
-                onClicked: if (root.telemetry !== null) root.telemetry.toggleLogging()
-            }
+            ColumnLayout {
+                id: settingsCol
 
-            DrawerButton {
-                objectName: "statsDrawerPauseButton"
-                active: root.telemetry !== null && root.telemetry.paused
-                iconName: root.telemetry !== null && root.telemetry.paused ? "play" : "pause"
-                toolTip: root.telemetry !== null && root.telemetry.paused ? qsTr("Resume") : qsTr("Pause")
-                onClicked: if (root.telemetry !== null) root.telemetry.togglePaused()
-            }
+                anchors.fill: parent
+                anchors.margins: Theme.space.xs
+                spacing: Theme.space.xs
 
-            DrawerButton {
-                objectName: "statsDrawerClearButton"
-                iconName: "trash"
-                toolTip: qsTr("Clear")
-                onClicked: if (root.telemetry !== null) root.telemetry.clearHistory()
-            }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.xs
 
-            DrawerButton {
-                objectName: "statsDrawerFolderButton"
-                iconName: "folder"
-                toolTip: qsTr("Open log folder")
-                onClicked: if (root.telemetry !== null) root.telemetry.openLogFolder()
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: qsTr("Status bar")
+                        color: Theme.alpha(Theme.glass.onPictureText, 0.78)
+                        font: Theme.type.capMedium.font
+                    }
+
+                    DrawerButton {
+                        objectName: "statsDrawerPinBarButton"
+                        active: root.barPinned
+                        iconName: "pin"
+                        text: root.barPinned ? qsTr("Pinned") : qsTr("Pin")
+                        onClicked: AppSettings.setValue("display.phoneStatusPinned", !root.barPinned)
+                    }
+
+                    DrawerButton {
+                        objectName: "statsDrawerResetBarButton"
+                        iconName: "reset"
+                        toolTip: qsTr("Reset bar position")
+                        onClicked: AppSettings.setValues({
+                                                             "display.phoneStatusX": -1,
+                                                             "display.phoneStatusY": -1
+                                                         })
+                    }
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.xxs
+
+                    Repeater {
+                        model: root.fieldOptions
+
+                        delegate: OptionChip {
+                            id: fieldChip
+
+                            required property var modelData
+
+                            objectName: "statsFieldChip"
+                            label: String(fieldChip.modelData.label)
+                            checked: root.fieldShown(String(fieldChip.modelData.key))
+                            onToggled: root.toggleToken("display.phoneStatusFields", root.fieldsSetting,
+                                                        String(fieldChip.modelData.key))
+                        }
+                    }
+                }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Theme.size.stroke
+                    color: Theme.glass.onPictureEdge
+                }
+
+                Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: qsTr("Charts")
+                    color: Theme.alpha(Theme.glass.onPictureText, 0.78)
+                    font: Theme.type.capMedium.font
+                }
+
+                Flow {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.xxs
+
+                    Repeater {
+                        model: root.chartOptions
+
+                        delegate: OptionChip {
+                            id: chartChip
+
+                            required property var modelData
+
+                            objectName: "statsChartChip"
+                            label: String(chartChip.modelData.label)
+                            checked: root.chartShown(String(chartChip.modelData.key))
+                            onToggled: root.toggleToken("display.phoneStatusCharts", root.chartsSetting,
+                                                        String(chartChip.modelData.key))
+                        }
+                    }
+                }
             }
         }
 
@@ -339,7 +528,18 @@ Item {
                 width: listFlick.width
                 spacing: Theme.space.xs
 
+                Text {
+                    Layout.fillWidth: true
+                    visible: root.visibleChartCount === 0
+                    textFormat: Text.PlainText
+                    text: qsTr("No charts selected. Open settings above to choose charts.")
+                    color: Theme.alpha(Theme.glass.onPictureText, 0.62)
+                    font: Theme.type.cap.font
+                    wrapMode: Text.Wrap
+                }
+
                 MetricRow {
+                    visible: root.chartShown("fps")
                     label: qsTr("Stream FPS")
                     unit: qsTr("fps")
                     value: root.telemetry !== null ? (root.telemetry.current.fpsValue ?? "—") : "—"
@@ -349,6 +549,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("bitrate")
                     label: qsTr("Bitrate")
                     unit: qsTr("Mb/s")
                     value: root.telemetry !== null ? (root.telemetry.current.bitrateValue ?? "—") : "—"
@@ -358,6 +559,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("latency")
                     label: qsTr("Latency")
                     unit: qsTr("ms")
                     value: root.telemetry !== null ? (root.telemetry.current.latencyValue ?? "—") : "—"
@@ -367,6 +569,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("cpu")
                     label: qsTr("CPU load")
                     unit: "%"
                     value: root.telemetry !== null ? (root.telemetry.current.cpuValue ?? "—") : "—"
@@ -379,6 +582,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("cpuFreq")
                     label: qsTr("CPU clock")
                     unit: qsTr("GHz")
                     value: root.telemetry !== null ? (root.telemetry.current.cpuFreqValue ?? "—") : "—"
@@ -388,6 +592,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("ram")
                     label: qsTr("RAM")
                     unit: "%"
                     value: root.telemetry !== null ? (root.telemetry.current.ramValue ?? "—") : "—"
@@ -400,6 +605,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("battery")
                     label: qsTr("Battery & charge")
                     unit: "%"
                     value: root.telemetry !== null ? (root.telemetry.current.batteryValue ?? "—") : "—"
@@ -412,6 +618,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("temp")
                     label: qsTr("Temperature")
                     unit: "°C"
                     value: root.telemetry !== null ? (root.telemetry.current.tempValue ?? "—") : "—"
@@ -424,6 +631,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("refresh")
                     label: qsTr("Refresh rate")
                     unit: qsTr("Hz")
                     value: root.telemetry !== null ? (root.telemetry.current.refreshValue ?? "—") : "—"
@@ -433,6 +641,7 @@ Item {
                 }
 
                 MetricRow {
+                    visible: root.chartShown("net")
                     label: qsTr("Phone network")
                     unit: root.telemetry !== null ? (root.telemetry.current.netUnit ?? qsTr("KB/s")) : qsTr("KB/s")
                     value: root.telemetry !== null ? (root.telemetry.current.netValue ?? "—") : "—"
@@ -443,36 +652,13 @@ Item {
             }
         }
 
-        ColumnLayout {
+        Text {
             Layout.fillWidth: true
-            spacing: Theme.space.xxs
-
-            Text {
-                Layout.fillWidth: true
-                textFormat: Text.PlainText
-                text: qsTr("Last 60 s · %1 / 120").arg(root.telemetry !== null ? root.telemetry.sampleCount : 0)
-                color: Theme.alpha(Theme.glass.onPictureText, 0.56)
-                font: Theme.type.cap.figures
-                elide: Text.ElideRight
-            }
-
-            Text {
-                Layout.fillWidth: true
-                visible: root.telemetry !== null
-                         && (root.telemetry.logging || root.telemetry.logFilePath !== ""
-                             || root.telemetry.logError !== "")
-                textFormat: Text.PlainText
-                elide: Text.ElideMiddle
-                color: root.telemetry !== null && root.telemetry.logError !== ""
-                       ? Theme.glass.onPictureBad
-                       : Theme.alpha(Theme.glass.onPictureText, 0.62)
-                font: Theme.type.cap.figures
-                text: root.telemetry === null ? ""
-                      : root.telemetry.logError !== "" ? root.telemetry.logError
-                      : root.telemetry.logging
-                        ? qsTr("Recording CSV (%1 rows): %2").arg(root.telemetry.loggedSamples).arg(root.telemetry.logFilePath)
-                        : qsTr("Saved CSV (%1 rows): %2").arg(root.telemetry.loggedSamples).arg(root.telemetry.logFilePath)
-            }
+            textFormat: Text.PlainText
+            text: qsTr("Last 60 s · %1 / 120").arg(root.telemetry !== null ? root.telemetry.sampleCount : 0)
+            color: Theme.alpha(Theme.glass.onPictureText, 0.56)
+            font: Theme.type.cap.figures
+            elide: Text.ElideRight
         }
     }
 }

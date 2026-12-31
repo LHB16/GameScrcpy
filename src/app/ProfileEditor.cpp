@@ -2325,6 +2325,83 @@ bool ProfileEditor::setPortrait(bool on)
     return true;
 }
 
+QVariantList ProfileEditor::sizeLayouts() const
+{
+    QVariantList items;
+    const auto& layouts = profile().layouts;
+    items.reserve(static_cast<qsizetype>(layouts.size()));
+    for (const input::SizeLayout& layout : layouts) {
+        QVariantMap item;
+        item.insert(QStringLiteral("width"), static_cast<int>(layout.size[0]));
+        item.insert(QStringLiteral("height"), static_cast<int>(layout.size[1]));
+        item.insert(QStringLiteral("label"), QStringLiteral("%1×%2").arg(layout.size[0]).arg(layout.size[1]));
+        item.insert(QStringLiteral("count"), static_cast<int>(layout.placements.size()));
+        items.append(std::move(item));
+    }
+    return items;
+}
+
+int ProfileEditor::screenWidth() const noexcept
+{
+    if (!std::isfinite(m_screen.width) || m_screen.width <= 0.0) {
+        return 0;
+    }
+    return static_cast<int>(std::clamp<long>(std::lround(m_screen.width), 0, 65535));
+}
+
+int ProfileEditor::screenHeight() const noexcept
+{
+    if (!std::isfinite(m_screen.height) || m_screen.height <= 0.0) {
+        return 0;
+    }
+    return static_cast<int>(std::clamp<long>(std::lround(m_screen.height), 0, 65535));
+}
+
+bool ProfileEditor::saveSizeLayout(int width, int height)
+{
+    if (width <= 0 || height <= 0 || width > 65535 || height > 65535) {
+        return false;
+    }
+    input::Profile next = profile();
+    input::captureSizeLayout(next, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height));
+    if (next == profile()) {
+        return false;
+    }
+    commit(std::move(next));
+    return true;
+}
+
+bool ProfileEditor::applySizeLayout(int width, int height)
+{
+    if (width <= 0 || height <= 0 || width > 65535 || height > 65535) {
+        return false;
+    }
+    const auto w = static_cast<std::uint16_t>(width);
+    const auto h = static_cast<std::uint16_t>(height);
+    if (input::findSizeLayout(profile(), w, h) == nullptr) {
+        return false;
+    }
+    input::Profile next = input::withSizeLayout(profile(), w, h);
+    if (next == profile()) {
+        return false;
+    }
+    commit(std::move(next));
+    return true;
+}
+
+bool ProfileEditor::removeSizeLayout(int width, int height)
+{
+    if (width <= 0 || height <= 0 || width > 65535 || height > 65535) {
+        return false;
+    }
+    input::Profile next = profile();
+    if (!input::removeSizeLayout(next, static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height))) {
+        return false;
+    }
+    commit(std::move(next));
+    return true;
+}
+
 bool ProfileEditor::setWhen(const QString& id, const QString& when)
 {
     const auto at = indexOf(id);

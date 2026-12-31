@@ -39,8 +39,8 @@ Item {
     readonly property bool cameraGlow: AppSettings.values["display.cameraGlow"]
     readonly property bool toolbarPopupOpen: floatingToolbar.menuOpen || capsuleMenu.visible
     readonly property bool popupOpen: toolbarPopupOpen || pictureMenu.menuOpen || startPanel.visible || aiCorner.open
-                                      || statsDrawer.visible || scriptPrompt.visible || floatingToolbar.holdsFocus
-                                      || titleBarItem.sizePopupOpen
+                                      || statsDrawer.visible || phoneStatusMenu.visible || scriptPrompt.visible
+                                      || floatingToolbar.holdsFocus || titleBarItem.sizePopupOpen
     property bool closeChosen: false
     readonly property real captionsWidth: fullScreen ? 0 : titleBarItem.captionsWidth
     readonly property real titleStatusWidth: (titleBarItem.menuButton.visible
@@ -52,6 +52,7 @@ Item {
     readonly property real capsuleDrop: (Theme.size.capsule - Theme.size.capsuleButton) / 2 + Theme.size.capsuleDrop
     property bool keymap: true
     property bool cameraLocked: false
+    property bool cursorConfined: false
     property bool crosshair: false
     property bool textInput: false
     property string profileName
@@ -172,6 +173,10 @@ Item {
         }
         if (pictureMenu.menuOpen) {
             pictureMenu.close()
+            return true
+        }
+        if (phoneStatusMenu.visible) {
+            phoneStatusMenu.close()
             return true
         }
         if (statsDrawer.visible) {
@@ -1228,59 +1233,291 @@ Item {
         id: phoneStatusLine
 
         objectName: "phoneStatus"
-        readonly property string text: overlay.phoneStatus.text ?? ""
+        readonly property string rawText: overlay.phoneStatus.text ?? ""
+        readonly property string text: rawText !== "" ? rawText : qsTr("Stats")
+        readonly property bool pinned: AppSettings.values["display.phoneStatusPinned"] === true
+        readonly property int savedX: Number(AppSettings.values["display.phoneStatusX"] ?? -1)
+        readonly property int savedY: Number(AppSettings.values["display.phoneStatusY"] ?? -1)
+        readonly property real pad: Theme.space.sm
+        readonly property real minX: overlay.pictureRect.x + pad
+        readonly property real minY: overlay.pictureRect.y + pad
+        readonly property real maxX: Math.max(minX, overlay.pictureRect.x + overlay.pictureRect.width - width - pad)
+        readonly property real maxY: Math.max(minY, overlay.pictureRect.y + overlay.pictureRect.height - height - pad)
+        readonly property bool showPin: pinned || phoneStatusMouse.containsMouse || pinMouse.containsMouse
+        readonly property string fieldsSetting: String(AppSettings.values["display.phoneStatusFields"]
+                                                       ?? "battery,charging,temp,cpu")
+        readonly property var fieldItems: [
+            { key: "battery", label: qsTr("Battery") },
+            { key: "charging", label: qsTr("Charging") },
+            { key: "temp", label: qsTr("Temperature") },
+            { key: "cpu", label: qsTr("CPU") },
+            { key: "ram", label: qsTr("RAM") },
+            { key: "fps", label: qsTr("Stream FPS") },
+            { key: "bitrate", label: qsTr("Bitrate") },
+            { key: "latency", label: qsTr("Latency") },
+            { key: "refresh", label: qsTr("Refresh rate") },
+            { key: "net", label: qsTr("Network") }
+        ]
 
-        visible: overlay.phoneStatusOn && overlay.phoneStatus.available === true && text !== "" && !overlay.mini
-                 && !overlay.editing && !overlay.noPicture
-        x: Math.round(overlay.pictureRect.x + overlay.pictureRect.width - width - Theme.space.sm)
-        y: Math.round(overlay.pictureRect.y + Theme.space.sm)
-        implicitWidth: phoneStatusText.implicitWidth + 2 * Theme.space.sm
+        property bool dragging: false
+        property real dragX: 0
+        property real dragY: 0
+
+        function fieldList(): var {
+            const out = []
+            for (const part of phoneStatusLine.fieldsSetting.split(",")) {
+                const trimmed = part.trim()
+                if (trimmed !== "" && !out.includes(trimmed))
+                    out.push(trimmed)
+            }
+            return out
+        }
+
+        function fieldShown(key: string): bool {
+            return phoneStatusLine.fieldList().includes(key)
+        }
+
+        function toggleField(key: string) {
+            const list = phoneStatusLine.fieldList()
+            const at = list.indexOf(key)
+            if (at >= 0)
+                list.splice(at, 1)
+            else
+                list.push(key)
+            AppSettings.setValue("display.phoneStatusFields", list.join(","))
+        }
+
+        visible: overlay.phoneStatusOn && overlay.phoneStatus.available === true && !overlay.mini && !overlay.editing
+        x: Math.round(dragging ? dragX
+                      : savedX >= 0 ? minX + (maxX - minX) * Math.max(0, Math.min(1000, savedX)) / 1000
+                      : maxX)
+        y: Math.round(dragging ? dragY
+                      : savedY >= 0 ? minY + (maxY - minY) * Math.max(0, Math.min(1000, savedY)) / 1000
+                      : minY)
+        implicitWidth: phoneStatusRow.implicitWidth + 2 * Theme.space.sm
         implicitHeight: Theme.size.pill
         radius: height / 2
         color: overlay.statsDrawerOpen ? Theme.glass.onPicture
-               : phoneStatusMouse.containsMouse ? Theme.glass.onPicture
+               : phoneStatusMouse.containsMouse || pinMouse.containsMouse ? Theme.glass.onPicture
                : Theme.glass.thick
-        border.width: overlay.statsDrawerOpen || phoneStatusMouse.containsMouse ? Theme.size.stroke : 0
-        border.color: Theme.glass.onPictureEdge
+        border.width: overlay.statsDrawerOpen || phoneStatusMouse.containsMouse || pinMouse.containsMouse || pinned
+                      ? Theme.size.stroke : 0
+        border.color: pinned ? Theme.colors.accentLine : Theme.glass.onPictureEdge
 
         Accessible.role: Accessible.Button
         Accessible.name: phoneStatusLine.text
         Accessible.onPressAction: overlay.toggleStatsDrawer()
 
-        Text {
-            id: phoneStatusText
-
-            objectName: "phoneStatusText"
-            anchors.centerIn: parent
-            textFormat: Text.PlainText
-            text: phoneStatusLine.text
-            color: overlay.statsDrawerOpen || phoneStatusMouse.containsMouse
-                   ? Theme.glass.onPictureText : Theme.colors.textPrimary
-            font: Theme.type.capMedium.figures
-        }
-
         MouseArea {
             id: phoneStatusMouse
 
+            property real pressSceneX: 0
+            property real pressSceneY: 0
+            property real startX: 0
+            property real startY: 0
+            property bool moved: false
+
             anchors.fill: parent
+            acceptedButtons: Qt.LeftButton | Qt.RightButton
             hoverEnabled: true
-            cursorShape: Qt.PointingHandCursor
-            onClicked: overlay.toggleStatsDrawer()
+            preventStealing: true
+            cursorShape: phoneStatusLine.dragging ? Qt.ClosedHandCursor
+                       : phoneStatusLine.pinned ? Qt.PointingHandCursor
+                       : Qt.OpenHandCursor
+
+            onPressed: mouse => {
+                if (mouse.button === Qt.RightButton) {
+                    mouse.accepted = true
+                    phoneStatusMenu.openAt(phoneStatusLine, mouse.x, phoneStatusLine.height + Theme.space.xxs)
+                    return
+                }
+                const pt = mapToItem(overlay, mouse.x, mouse.y)
+                pressSceneX = pt.x
+                pressSceneY = pt.y
+                startX = phoneStatusLine.x
+                startY = phoneStatusLine.y
+                moved = false
+            }
+
+            onPositionChanged: mouse => {
+                if (!(mouse.buttons & Qt.LeftButton) || phoneStatusLine.pinned)
+                    return
+                const pt = mapToItem(overlay, mouse.x, mouse.y)
+                const dx = pt.x - pressSceneX
+                const dy = pt.y - pressSceneY
+                if (!moved && Math.hypot(dx, dy) < Theme.space.xs)
+                    return
+                moved = true
+                phoneStatusLine.dragging = true
+                phoneStatusLine.dragX = Math.max(phoneStatusLine.minX,
+                                                 Math.min(phoneStatusLine.maxX, startX + dx))
+                phoneStatusLine.dragY = Math.max(phoneStatusLine.minY,
+                                                 Math.min(phoneStatusLine.maxY, startY + dy))
+            }
+
+            onReleased: mouse => {
+                if (mouse.button !== Qt.LeftButton)
+                    return
+                if (moved && phoneStatusLine.dragging) {
+                    const spanX = phoneStatusLine.maxX - phoneStatusLine.minX
+                    const spanY = phoneStatusLine.maxY - phoneStatusLine.minY
+                    const px = spanX > 0 ? Math.round((phoneStatusLine.dragX - phoneStatusLine.minX) * 1000 / spanX) : 1000
+                    const py = spanY > 0 ? Math.round((phoneStatusLine.dragY - phoneStatusLine.minY) * 1000 / spanY) : 0
+                    phoneStatusLine.dragging = false
+                    AppSettings.setValues({
+                                              "display.phoneStatusX": Math.max(0, Math.min(1000, px)),
+                                              "display.phoneStatusY": Math.max(0, Math.min(1000, py))
+                                          })
+                    return
+                }
+                phoneStatusLine.dragging = false
+                overlay.toggleStatsDrawer()
+            }
+
+            onCanceled: {
+                phoneStatusLine.dragging = false
+                moved = false
+            }
+        }
+
+        Row {
+            id: phoneStatusRow
+
+            anchors.centerIn: parent
+            spacing: Theme.space.xs
+
+            Text {
+                id: phoneStatusText
+
+                objectName: "phoneStatusText"
+                anchors.verticalCenter: parent.verticalCenter
+                textFormat: Text.PlainText
+                text: phoneStatusLine.text
+                color: overlay.statsDrawerOpen || phoneStatusMouse.containsMouse || pinMouse.containsMouse
+                       ? Theme.glass.onPictureText : Theme.colors.textPrimary
+                font: Theme.type.capMedium.figures
+            }
+
+            Item {
+                objectName: "phoneStatusPinToggle"
+                anchors.verticalCenter: parent.verticalCenter
+                visible: phoneStatusLine.showPin
+                width: Theme.size.iconSmall
+                height: Theme.size.iconSmall
+
+                Icon {
+                    anchors.centerIn: parent
+                    name: "pin"
+                    size: Theme.size.iconTiny
+                    color: phoneStatusLine.pinned ? Theme.colors.accentText
+                         : pinMouse.containsMouse ? Theme.glass.onPictureText
+                         : Theme.alpha(Theme.glass.onPictureText, 0.72)
+                }
+
+                MouseArea {
+                    id: pinMouse
+
+                    anchors.fill: parent
+                    anchors.margins: -Theme.space.xxs
+                    hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: AppSettings.setValue("display.phoneStatusPinned", !phoneStatusLine.pinned)
+                }
+
+                Accessible.role: Accessible.Button
+                Accessible.name: phoneStatusLine.pinned ? qsTr("Unpin status bar") : qsTr("Pin status bar")
+                Accessible.onPressAction: AppSettings.setValue("display.phoneStatusPinned", !phoneStatusLine.pinned)
+            }
+        }
+
+        Menu {
+            id: phoneStatusMenu
+
+            objectName: "phoneStatusMenu"
+            width: Theme.size.appMenu
+
+            MenuItem {
+                objectName: "phoneStatusMenuPin"
+                choice: true
+                chosen: phoneStatusLine.pinned
+                iconName: "pin"
+                text: qsTr("Pin position")
+                onTriggered: AppSettings.setValue("display.phoneStatusPinned", !phoneStatusLine.pinned)
+            }
+
+            MenuItem {
+                objectName: "phoneStatusMenuReset"
+                iconName: "reset"
+                text: qsTr("Reset position")
+                onTriggered: AppSettings.setValues({
+                                                       "display.phoneStatusX": -1,
+                                                       "display.phoneStatusY": -1
+                                                   })
+            }
+
+            MenuSeparator {}
+
+            Repeater {
+                model: phoneStatusLine.fieldItems
+
+                delegate: MenuItem {
+                    id: fieldMenuItem
+
+                    required property var modelData
+
+                    choice: true
+                    chosen: phoneStatusLine.fieldShown(String(fieldMenuItem.modelData.key))
+                    text: String(fieldMenuItem.modelData.label)
+                    onTriggered: phoneStatusLine.toggleField(String(fieldMenuItem.modelData.key))
+                }
+            }
+
+            MenuSeparator {}
+
+            MenuItem {
+                iconName: "activity"
+                text: overlay.statsDrawerOpen ? qsTr("Hide device stats") : qsTr("Show device stats")
+                onTriggered: overlay.toggleStatsDrawer()
+            }
+
+            MenuItem {
+                iconName: "popout"
+                text: qsTr("Open stats window")
+                onTriggered: DeviceManager.showDeviceStats(overlay.serial)
+            }
         }
     }
 
     DeviceStatsDrawer {
         id: statsDrawer
 
-        open: overlay.statsDrawerOpen && !overlay.mini && !overlay.editing && !overlay.noPicture
+        readonly property real pad: Theme.space.sm
+        readonly property real roomBelow: overlay.pictureRect.y + overlay.pictureRect.height
+                                          - (phoneStatusLine.y + phoneStatusLine.height + Theme.space.xs) - pad
+        readonly property real roomAbove: (phoneStatusLine.y - Theme.space.xs) - overlay.pictureRect.y - pad
+        readonly property bool openAbove: phoneStatusLine.visible && roomBelow < Theme.size.statsDrawerMinHeight
+                                          && roomAbove > roomBelow
+        readonly property real alignLeft: phoneStatusLine.visible
+                                          && (phoneStatusLine.x + phoneStatusLine.width / 2
+                                              < overlay.pictureRect.x + overlay.pictureRect.width / 2)
+                                          ? phoneStatusLine.x
+                                          : (phoneStatusLine.visible
+                                             ? phoneStatusLine.x + phoneStatusLine.width - width
+                                             : overlay.pictureRect.x + overlay.pictureRect.width - width - pad)
+
+        open: overlay.statsDrawerOpen && !overlay.mini && !overlay.editing
         telemetry: overlay.statsTelemetry
-        x: Math.round(overlay.pictureRect.x + overlay.pictureRect.width - width - Theme.space.sm)
-        y: Math.round(phoneStatusLine.visible ? phoneStatusLine.y + phoneStatusLine.height + Theme.space.xs
-                                              : overlay.pictureRect.y + Theme.space.sm)
+        x: Math.round(Math.max(overlay.pictureRect.x + pad,
+                               Math.min(overlay.pictureRect.x + overlay.pictureRect.width - width - pad, alignLeft)))
+        y: Math.round(!phoneStatusLine.visible ? overlay.pictureRect.y + pad
+                      : openAbove ? Math.max(overlay.pictureRect.y + pad,
+                                             phoneStatusLine.y - height - Theme.space.xs)
+                      : phoneStatusLine.y + phoneStatusLine.height + Theme.space.xs)
         width: Math.min(Theme.size.statsDrawerWidth,
-                        Math.max(Theme.size.statsDrawerMinWidth, overlay.pictureRect.width - 2 * Theme.space.sm))
+                        Math.max(Theme.size.statsDrawerMinWidth, overlay.pictureRect.width - 2 * pad))
         maxHeight: Math.max(Theme.size.statsDrawerMinHeight,
-                            overlay.pictureRect.y + overlay.pictureRect.height - y - Theme.space.sm)
+                            !phoneStatusLine.visible ? overlay.pictureRect.height - 2 * pad
+                            : openAbove ? roomAbove : roomBelow)
         onCloseRequested: overlay.setStatsDrawerOpen(false)
         onPopOutRequested: {
             DeviceManager.showDeviceStats(overlay.serial)

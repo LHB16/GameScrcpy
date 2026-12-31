@@ -538,6 +538,17 @@ void addDeviceCommands(CommandTable& table, DeviceCommandHost& host, const UiReq
          .checked = [](const DeviceFacts& facts) { return facts.cameraLocked; },
          .run = [&host](const DeviceFacts& facts) { host.setCameraLocked(facts.serial, !facts.cameraLocked); }});
     add(table, host,
+        {.id = "mirror.confineCursor",
+         .title = GS_TRANSLATE_NOOP("Commands", "Keep the mouse inside the screen"),
+         .checkedTitle = GS_TRANSLATE_NOOP("Commands", "Free the mouse from the screen"),
+         .keywords = GS_TRANSLATE_NOOP("Commands", "mouse cursor confine clip lock trap no picture border edge"),
+         .icon = "lock",
+         .scope = CommandScope::Mirror,
+         .shortcut = QKeyCombination(Qt::ControlModifier | Qt::AltModifier, Qt::Key_CapsLock),
+         .enabled = [](const DeviceFacts& facts) { return facts.connected && !facts.mini && !facts.editing; },
+         .checked = [](const DeviceFacts& facts) { return facts.cursorConfined; },
+         .run = [&host](const DeviceFacts& facts) { host.setCursorConfined(facts.serial, !facts.cursorConfined); }});
+    add(table, host,
         {.id = "device.keyHints",
          .title = GS_TRANSLATE_NOOP("Commands", "Show key hints"),
          .checkedTitle = GS_TRANSLATE_NOOP("Commands", "Hide key hints"),

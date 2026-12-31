@@ -2543,6 +2543,181 @@ Item {
                                 }
                             }
                         }
+
+                        SettingField {
+                            label: qsTr("Layouts by screen size")
+                            info: qsTr("Automatically switches key positions when the window matches a saved size.")
+
+                            Column {
+                                id: sizeLayoutsColumn
+
+                                readonly property int currentW: keymapEditor.editor !== null
+                                                                ? keymapEditor.editor.screenWidth : 0
+                                readonly property int currentH: keymapEditor.editor !== null
+                                                                ? keymapEditor.editor.screenHeight : 0
+                                readonly property var savedLayouts: keymapEditor.editor !== null
+                                                                    ? keymapEditor.editor.sizeLayouts : []
+
+                                width: parent.width
+                                spacing: Theme.space.xs
+
+                                Row {
+                                    width: parent.width
+                                    spacing: Theme.space.xs
+
+                                    NumberField {
+                                        id: layoutWidthField
+
+                                        objectName: "profileLayoutWidth"
+                                        width: Math.max(Theme.size.hintOpacityField,
+                                                        (parent.width - layoutSaveBtn.width - layoutTimes.implicitWidth
+                                                         - 3 * parent.spacing) / 2)
+                                        dense: true
+                                        enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                        value: sizeLayoutsColumn.currentW > 0 ? sizeLayoutsColumn.currentW : 1920
+                                        numbers.minimum: 320
+                                        numbers.maximum: 8192
+                                        numbers.step: 8
+                                        Accessible.name: qsTr("Layout width")
+                                    }
+
+                                    Text {
+                                        id: layoutTimes
+
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        textFormat: Text.PlainText
+                                        text: "×"
+                                        color: Theme.colors.textTertiary
+                                        font: Theme.type.small.font
+                                    }
+
+                                    NumberField {
+                                        id: layoutHeightField
+
+                                        objectName: "profileLayoutHeight"
+                                        width: layoutWidthField.width
+                                        dense: true
+                                        enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                        value: sizeLayoutsColumn.currentH > 0 ? sizeLayoutsColumn.currentH : 1080
+                                        numbers.minimum: 320
+                                        numbers.maximum: 8192
+                                        numbers.step: 8
+                                        Accessible.name: qsTr("Layout height")
+                                    }
+
+                                    Button {
+                                        id: layoutSaveBtn
+
+                                        objectName: "profileSaveSizeLayout"
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        tiny: true
+                                        tone: "primary"
+                                        enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                        text: qsTr("Save")
+                                        onClicked: {
+                                            const parsedW = layoutWidthField.numbers.parse(layoutWidthField.text)
+                                            const parsedH = layoutHeightField.numbers.parse(layoutHeightField.text)
+                                            const w = Number.isNaN(parsedW) ? Math.round(layoutWidthField.value)
+                                                                            : Math.round(parsedW)
+                                            const h = Number.isNaN(parsedH) ? Math.round(layoutHeightField.value)
+                                                                            : Math.round(parsedH)
+                                            keymapEditor.editor.saveSizeLayout(w, h)
+                                        }
+                                    }
+                                }
+
+                                Button {
+                                    objectName: "profileSaveCurrentSizeLayout"
+                                    width: parent.width
+                                    visible: sizeLayoutsColumn.currentW > 0 && sizeLayoutsColumn.currentH > 0
+                                    tiny: true
+                                    enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                    iconName: "save"
+                                    text: qsTr("Save current (%1×%2)")
+                                          .arg(sizeLayoutsColumn.currentW).arg(sizeLayoutsColumn.currentH)
+                                    onClicked: keymapEditor.editor.saveSizeLayout(sizeLayoutsColumn.currentW,
+                                                                                  sizeLayoutsColumn.currentH)
+                                }
+
+                                Text {
+                                    width: parent.width
+                                    visible: sizeLayoutsColumn.savedLayouts.length === 0
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    text: qsTr("No size-specific layouts saved yet.")
+                                    color: Theme.colors.textTertiary
+                                    font: Theme.type.cap.font
+                                }
+
+                                Repeater {
+                                    model: sizeLayoutsColumn.savedLayouts
+
+                                    delegate: Rectangle {
+                                        id: layoutRow
+
+                                        required property var modelData
+
+                                        objectName: "profileSizeLayoutRow"
+                                        width: sizeLayoutsColumn.width
+                                        height: Theme.size.buttonSmall + 2 * Theme.space.xxs
+                                        radius: Theme.radius.sm
+                                        color: Theme.colors.bgSunken
+                                        border.width: Theme.size.stroke
+                                        border.color: Theme.colors.strokeSubtle
+
+                                        Text {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: Theme.space.sm
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            textFormat: Text.PlainText
+                                            text: qsTr("%1 · %2").arg(String(layoutRow.modelData.label))
+                                                  .arg(qsTr("%n key(s)", "", Number(layoutRow.modelData.count ?? 0)))
+                                            color: Theme.colors.textPrimary
+                                            font: Theme.type.cap.figures
+                                        }
+
+                                        Row {
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: Theme.space.xxs
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            spacing: Theme.space.xxs
+
+                                            Button {
+                                                tiny: true
+                                                tone: "ghost"
+                                                enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                                text: qsTr("Apply")
+                                                onClicked: keymapEditor.editor.applySizeLayout(
+                                                               Number(layoutRow.modelData.width),
+                                                               Number(layoutRow.modelData.height))
+                                            }
+
+                                            Button {
+                                                tiny: true
+                                                tone: "ghost"
+                                                iconName: "save"
+                                                Accessible.name: qsTr("Update %1").arg(String(layoutRow.modelData.label))
+                                                enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                                onClicked: keymapEditor.editor.saveSizeLayout(
+                                                               Number(layoutRow.modelData.width),
+                                                               Number(layoutRow.modelData.height))
+                                            }
+
+                                            Button {
+                                                tiny: true
+                                                tone: "ghost"
+                                                iconName: "trash"
+                                                Accessible.name: qsTr("Remove %1").arg(String(layoutRow.modelData.label))
+                                                enabled: keymapEditor.editor !== null && !keymapEditor.readOnly
+                                                onClicked: keymapEditor.editor.removeSizeLayout(
+                                                               Number(layoutRow.modelData.width),
+                                                               Number(layoutRow.modelData.height))
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             },

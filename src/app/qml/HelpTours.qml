@@ -102,14 +102,27 @@ Column {
         width: parent.width
         height: Theme.space.md + Theme.space.xxs + Theme.size.buttonSmall
 
-        Button {
-            objectName: "helpTourWhole"
+        Row {
             anchors.bottom: parent.bottom
-            small: true
-            tone: "primary"
-            iconName: "play"
-            text: qsTr("Start the whole tour from the beginning")
-            onClicked: tours.tourWanted("welcome:0")
+            spacing: Theme.space.sm
+
+            Button {
+                objectName: "helpTourWhole"
+                small: true
+                tone: "primary"
+                iconName: "play"
+                text: qsTr("Start the whole tour from the beginning")
+                onClicked: tours.tourWanted("welcome:0")
+            }
+
+            Button {
+                objectName: "helpTourSkipAll"
+                small: true
+                tone: "ghost"
+                iconName: "check"
+                text: qsTr("Skip all tutorials")
+                onClicked: AppSettings.skipAllTours()
+            }
         }
     }
 

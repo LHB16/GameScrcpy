@@ -1186,3 +1186,45 @@ TEST_CASE("R10: clearing a field a profile came with clears it in the file too")
     CHECK(withoutKeys.find("\"note\": \"kept\"") != std::string::npos);
     CHECK(withoutKeys.find("\"safeArea\": \"respect\"") != std::string::npos);
 }
+
+TEST_CASE("per-screen-size layouts round-trip and override control placements cleanly")
+{
+    Profile p;
+    Control fire;
+    fire.id = "fire";
+    fire.kind = TapControl{};
+    fire.anchor = Anchor::BottomRight;
+    fire.offset = Vec2{-0.2, -0.3};
+    p.controls.push_back(fire);
+
+    CHECK(saveProfile(p).find("\"layouts\"") == std::string::npos);
+
+    captureSizeLayout(p, 1920, 1080);
+    p.controls[0].anchor = Anchor::TopLeft;
+    p.controls[0].offset = Vec2{0.1, 0.2};
+    captureSizeLayout(p, 1280, 720);
+
+    const std::string saved = saveProfile(p);
+    CHECK(saved.find("\"layouts\"") != std::string::npos);
+    const LoadResult loaded = loadProfile(saved);
+    REQUIRE(loaded.ok());
+    CHECK(loaded.profile.layouts.size() == 2);
+
+    const Profile at1080 = withSizeLayout(loaded.profile, 1920, 1080);
+    CHECK(at1080.controls[0].anchor == Anchor::BottomRight);
+    CHECK(at1080.controls[0].offset == Vec2{-0.2, -0.3});
+
+    const Profile at720 = withSizeLayout(loaded.profile, 1280, 720);
+    CHECK(at720.controls[0].anchor == Anchor::TopLeft);
+    CHECK(at720.controls[0].offset == Vec2{0.1, 0.2});
+
+    const Profile unknown = withSizeLayout(loaded.profile, 1600, 900);
+    CHECK(unknown.controls[0].anchor == loaded.profile.controls[0].anchor);
+
+    Profile trimmed = loaded.profile;
+    CHECK(removeSizeLayout(trimmed, 1920, 1080));
+    CHECK_FALSE(removeSizeLayout(trimmed, 1920, 1080));
+    CHECK(removeSizeLayout(trimmed, 1280, 720));
+    const std::string emptied = saveProfile(trimmed, saved);
+    CHECK(emptied.find("\"layouts\"") == std::string::npos);
+}

@@ -21,6 +21,7 @@
 #include "InputHost.h"
 #include "LatencyMeter.h"
 #include "NoticeGate.h"
+#include "PhoneStatus.h"
 #include "PictureTouch.h"
 #include "ProblemText.h"
 #include "ProfileApply.h"
@@ -302,9 +303,11 @@ public:
     void focusToolbar(const QString& serial);
     void setKeymap(const QString& serial, bool on);
     void setCameraLocked(const QString& serial, bool locked);
+    void setCursorConfined(const QString& serial, bool confined);
     void setKeyHints(bool shown);
     void stepProfile(const QString& serial, int step);
     [[nodiscard]] bool cameraLockedFor(const QString& serial) const;
+    [[nodiscard]] bool cursorConfinedFor(const QString& serial) const;
     [[nodiscard]] bool keymapBinds(const QString& serial, const QKeyEvent& key) const;
     [[nodiscard]] bool keymapBindsButton(const QString& serial, Qt::MouseButton button) const;
     void setInputProfile(std::shared_ptr<const input::Profile> profile, std::filesystem::path folder = {});
@@ -323,6 +326,10 @@ public:
     Q_INVOKABLE bool setWindowSize(const QString& serial, int width, int height);
     Q_INVOKABLE bool matchScreenSize(const QString& serial);
     Q_INVOKABLE void setFollowWindowSize(const QString& serial, bool on);
+    [[nodiscard]] Q_INVOKABLE QVariantMap appDisplaySize(const QString& serial, const QString& target) const;
+    Q_INVOKABLE void setAppDisplaySize(const QString& serial, const QString& target, int width, int height,
+                                       bool followWindow, bool sameAsPhone);
+    Q_INVOKABLE void clearAppDisplaySize(const QString& serial, const QString& target);
     [[nodiscard]] Q_INVOKABLE QString hostOf(const QString& serial) const;
     Q_INVOKABLE void pushFiles(const QStringList& serials, const QStringList& localPaths,
                                const QString& remoteDir = QStringLiteral("/sdcard/Download"));
@@ -689,7 +696,9 @@ private:
         std::string companionOverlayProblem;
         std::optional<protocol::CursorState> loggedCursor;
         bool unsavedPhoneStatus = false;
+        PhoneStatus lastPhoneStatus;
         QString phoneStatusText;
+        QSize lastLayoutSize;
         bool statsDrawerOpen = false;
         std::optional<protocol::DeviceTelemetry> latestTelemetry;
         QPointer<PhoneTelemetry> telemetryModel;
@@ -891,6 +900,10 @@ private:
     [[nodiscard]] bool phoneStatusOn(const Row& row) const;
     void syncPhoneStatus(Row& row);
     void phoneStatusArrived(const QString& serial, const protocol::DeviceStatus& status);
+    [[nodiscard]] QString windowSizeTarget(const Row& row) const;
+    [[nodiscard]] std::optional<settings::SavedWindowSize> savedWindowSize(const QString& deviceId,
+                                                                           const QString& target) const;
+    void saveWindowSizeEntry(const QString& deviceId, const QString& target, const settings::SavedWindowSize& entry);
     void phoneTelemetryArrived(const QString& serial, const protocol::DeviceTelemetry& telemetry);
     struct Measures;
     void pushTelemetrySample(Row& row, const Measures* measures);

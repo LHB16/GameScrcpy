@@ -399,6 +399,11 @@ struct Display {
     ToolbarMode toolbar = ToolbarMode::Pinned;
     StatusCapsule statusCapsule = StatusCapsule::Auto;
     bool phoneStatus = false;
+    std::string phoneStatusFields = "battery,charging,temp,cpu";
+    std::string phoneStatusCharts = "fps,bitrate,latency,cpu,cpuFreq,ram,battery,temp,refresh,net";
+    bool phoneStatusPinned = false;
+    std::int32_t phoneStatusX = -1;
+    std::int32_t phoneStatusY = -1;
     bool cameraGlow = true;
     bool screenOffWhileMirroring = false;
     bool wakeOnConnect = true;
@@ -444,6 +449,36 @@ struct Display {
                    .keywords = GS_TRANSLATE_NOOP("Settings", "battery charge charging temperature heat cpu load usage "
                                                              "phone status overlay"),
                    .scope = Scope::Device,
+                   .live = true});
+        v.text("phoneStatusFields", m.phoneStatusFields, kMaxWidgetsLength,
+               {.title = GS_TRANSLATE_NOOP("Settings", "Phone status items"),
+                .description = GS_TRANSLATE_NOOP("Settings", "Which values appear on the floating phone status bar."),
+                .keywords = GS_TRANSLATE_NOOP("Settings", "phone status battery charging temperature cpu ram fps "
+                                                          "bitrate latency refresh network overlay"),
+                .group = Group::Window,
+                .live = true});
+        v.text("phoneStatusCharts", m.phoneStatusCharts, kMaxWidgetsLength,
+               {.title = GS_TRANSLATE_NOOP("Settings", "Device stats charts"),
+                .description = GS_TRANSLATE_NOOP("Settings", "Which metric charts appear in the device stats panel."),
+                .keywords = GS_TRANSLATE_NOOP("Settings", "device stats charts graphs fps bitrate latency cpu ram "
+                                                          "battery temperature refresh network"),
+                .group = Group::Window,
+                .live = true});
+        v.boolean("phoneStatusPinned", m.phoneStatusPinned,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Pin phone status bar"),
+                   .description = GS_TRANSLATE_NOOP("Settings", "Lock the floating phone status bar in place."),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "phone status pin lock position drag overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.integer("phoneStatusX", m.phoneStatusX, -1, 1000,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Phone status bar X position"),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "phone status position x horizontal overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.integer("phoneStatusY", m.phoneStatusY, -1, 1000,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Phone status bar Y position"),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "phone status position y vertical overlay"),
+                   .group = Group::Window,
                    .live = true});
         v.boolean("cameraGlow", m.cameraGlow,
                   {.title = GS_TRANSLATE_NOOP("Settings", "Glow while the camera is locked"),
@@ -1510,6 +1545,26 @@ struct CaptureSettings {
     friend bool operator==(const CaptureSettings&, const CaptureSettings&) = default;
 };
 
+struct SavedWindowSize {
+    static constexpr std::int32_t kMaxSide = 8192;
+
+    std::int32_t width = 0;
+    std::int32_t height = 0;
+    bool followWindow = false;
+    bool sameAsPhone = false;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.integer("width", m.width, 0, kMaxSide);
+        v.integer("height", m.height, 0, kMaxSide);
+        v.boolean("followWindow", m.followWindow);
+        v.boolean("sameAsPhone", m.sameAsPhone);
+    }
+
+    friend bool operator==(const SavedWindowSize&, const SavedWindowSize&) = default;
+};
+
 struct DeviceSettings {
     static constexpr std::size_t kMaxProfileIdLength = 128;
     static constexpr std::size_t kMaxPackageLength = 255;
@@ -1529,6 +1584,7 @@ struct DeviceSettings {
     std::vector<std::string> closedStarts;
     std::map<std::string, Value, std::less<>> overrides;
     std::map<std::string, DeviceExtension, std::less<>> extensions;
+    std::map<std::string, SavedWindowSize, std::less<>> windowSizes;
     ControlOrientation controlOrientation = ControlOrientation::Profile;
     std::int32_t screenWidth = 0;
     std::int32_t screenHeight = 0;
@@ -1551,6 +1607,7 @@ struct DeviceSettings {
         v.textList("closedStarts", m.closedStarts, kMaxClosedStarts, kMaxPackageLength);
         v.overrides("overrides", m.overrides);
         v.map("extensions", m.extensions, kMaxExtensionIdLength);
+        v.map("windowSizes", m.windowSizes, kMaxPackageLength);
         v.choice("controlOrientation", m.controlOrientation, kControlOrientationNames);
         v.integer("screenWidth", m.screenWidth, 0, kMaxScreenSide);
         v.integer("screenHeight", m.screenHeight, 0, kMaxScreenSide);

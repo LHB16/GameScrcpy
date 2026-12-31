@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Layouts
+import QtQuick.Templates as T
 import GameScrcpy.Theme
 import GameScrcpy.Controls
 import GameScrcpy.App
@@ -10,6 +11,45 @@ Window {
     id: root
 
     required property PhoneTelemetry telemetry
+
+    readonly property string chartsSetting: String(AppSettings.values["display.phoneStatusCharts"]
+                                                   ?? "fps,bitrate,latency,cpu,cpuFreq,ram,battery,temp,refresh,net")
+    readonly property var chartOptions: [
+        { key: "fps", label: qsTr("Stream FPS") },
+        { key: "bitrate", label: qsTr("Bitrate") },
+        { key: "latency", label: qsTr("Latency") },
+        { key: "cpu", label: qsTr("CPU load") },
+        { key: "cpuFreq", label: qsTr("CPU clock") },
+        { key: "ram", label: qsTr("RAM") },
+        { key: "battery", label: qsTr("Battery & charge") },
+        { key: "temp", label: qsTr("Temperature") },
+        { key: "refresh", label: qsTr("Refresh rate") },
+        { key: "net", label: qsTr("Phone network") }
+    ]
+
+    function tokenList(raw: string): var {
+        const out = []
+        for (const part of raw.split(",")) {
+            const trimmed = part.trim()
+            if (trimmed !== "" && !out.includes(trimmed))
+                out.push(trimmed)
+        }
+        return out
+    }
+
+    function chartShown(key: string): bool {
+        return root.tokenList(root.chartsSetting).includes(key)
+    }
+
+    function toggleChart(key: string) {
+        const list = root.tokenList(root.chartsSetting)
+        const at = list.indexOf(key)
+        if (at >= 0)
+            list.splice(at, 1)
+        else
+            list.push(key)
+        AppSettings.setValue("display.phoneStatusCharts", list.join(","))
+    }
 
     function toneColor(tone: string, normalColor: color): color {
         if (tone === "danger")
@@ -220,6 +260,86 @@ Window {
             }
 
             Button {
+                objectName: "statsChartsButton"
+                small: true
+                tone: chartsPopup.visible ? "primary" : "secondary"
+                iconName: "sliders"
+                text: qsTr("Charts")
+                onClicked: {
+                    if (chartsPopup.visible)
+                        chartsPopup.close()
+                    else
+                        chartsPopup.open()
+                }
+
+                T.Popup {
+                    id: chartsPopup
+
+                    readonly property PopupFollower follower: PopupFollower {
+                        target: chartsPopup
+                        dismissible: true
+                        pressOutside: PopupFollower.Closes
+                    }
+
+                    objectName: "statsChartsPopup"
+                    x: parent.width - width
+                    y: parent.height + Theme.space.xs
+                    padding: Theme.space.sm
+                    implicitWidth: Theme.size.appMenu
+                    implicitHeight: chartsCol.implicitHeight + topPadding + bottomPadding
+                    focus: true
+                    modal: !chartsPopup.follower.passesInput
+                    dim: false
+                    closePolicy: T.Popup.CloseOnEscape
+
+                    background: PopupSurface {
+                        radius: Theme.radius.lg
+                    }
+
+                    contentItem: ColumnLayout {
+                        id: chartsCol
+
+                        spacing: Theme.space.xs
+
+                        Repeater {
+                            model: root.chartOptions
+
+                            delegate: RowLayout {
+                                id: chartRow
+
+                                required property var modelData
+
+                                Layout.fillWidth: true
+                                spacing: Theme.space.sm
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    textFormat: Text.PlainText
+                                    text: String(chartRow.modelData.label)
+                                    color: Theme.colors.textPrimary
+                                    font: Theme.type.small.font
+                                }
+
+                                Switch {
+                                    checked: root.chartShown(String(chartRow.modelData.key))
+                                    onToggled: root.toggleChart(String(chartRow.modelData.key))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Button {
+                objectName: "statsOpenLogFolderToolbarButton"
+                small: true
+                tone: "ghost"
+                iconName: "folder"
+                text: qsTr("Folder")
+                onClicked: root.telemetry.openLogFolder()
+            }
+
+            Button {
                 objectName: "statsClearButton"
                 small: true
                 tone: "ghost"
@@ -247,6 +367,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsFpsCard"
+                    visible: root.chartShown("fps")
                     Layout.fillWidth: true
                     label: qsTr("Stream FPS")
                     unit: qsTr("fps")
@@ -258,6 +379,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsBitrateCard"
+                    visible: root.chartShown("bitrate")
                     Layout.fillWidth: true
                     label: qsTr("Bitrate")
                     unit: qsTr("Mb/s")
@@ -269,6 +391,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsLatencyCard"
+                    visible: root.chartShown("latency")
                     Layout.fillWidth: true
                     label: qsTr("Latency")
                     unit: qsTr("ms")
@@ -280,6 +403,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsCpuCard"
+                    visible: root.chartShown("cpu")
                     Layout.fillWidth: true
                     label: qsTr("CPU load")
                     unit: "%"
@@ -292,6 +416,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsCpuFreqCard"
+                    visible: root.chartShown("cpuFreq")
                     Layout.fillWidth: true
                     label: qsTr("CPU clock")
                     unit: qsTr("GHz")
@@ -303,6 +428,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsRamCard"
+                    visible: root.chartShown("ram")
                     Layout.fillWidth: true
                     label: qsTr("RAM")
                     unit: "%"
@@ -315,6 +441,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsBatteryCard"
+                    visible: root.chartShown("battery")
                     Layout.fillWidth: true
                     label: qsTr("Battery & charge")
                     unit: "%"
@@ -327,6 +454,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsTempCard"
+                    visible: root.chartShown("temp")
                     Layout.fillWidth: true
                     label: qsTr("Temperature")
                     unit: "°C"
@@ -339,6 +467,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsRefreshCard"
+                    visible: root.chartShown("refresh")
                     Layout.fillWidth: true
                     label: qsTr("Refresh rate")
                     unit: qsTr("Hz")
@@ -350,6 +479,7 @@ Window {
 
                 MetricCard {
                     objectName: "statsNetCard"
+                    visible: root.chartShown("net")
                     Layout.fillWidth: true
                     Layout.columnSpan: grid.columns
                     label: qsTr("Phone network")

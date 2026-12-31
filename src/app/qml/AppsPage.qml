@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 
 import QtQuick
 import QtQuick.Dialogs
+import QtQuick.Layouts
 import QtQuick.Templates as T
 import GameScrcpy.Theme
 import GameScrcpy.Controls
@@ -202,6 +203,21 @@ Item {
                                 : qsTr("Starting %1 on the phone").arg(selectedLabel), "info")
     }
 
+    function openDisplaySize(targetKey: string, targetLabel: string) {
+        const info = DeviceManager.appDisplaySize(page.serial, targetKey) ?? ({})
+        displaySizeDialog.targetKey = targetKey
+        displaySizeDialog.targetLabel = targetLabel
+        displaySizeDialog.screenWidth = Number(info.screenWidth ?? 0)
+        displaySizeDialog.screenHeight = Number(info.screenHeight ?? 0)
+        displaySizeDialog.draftWidth = Number(info.width ?? 0) > 0 ? Number(info.width) : 1280
+        displaySizeDialog.draftHeight = Number(info.height ?? 0) > 0 ? Number(info.height) : 720
+        displaySizeDialog.followWindow = info.followWindow === true
+        displaySizeDialog.sameAsPhone = info.sameAsPhone === true
+        displaySizeDialog.hasSaved = info.hasSaved === true
+        displaySizeDialog.resetRequested = false
+        displaySizeDialog.open()
+    }
+
     function act(action: string, batch: bool) {
         const plan = AppCatalog.plan(action, batch)
         if ((plan.count ?? 0) === 0)
@@ -274,17 +290,30 @@ Item {
         }
     }
 
-    Button {
-        objectName: "launchDesktop"
+    Row {
         anchors.right: parent.right
         anchors.verticalCenter: toolbar.verticalCenter
         visible: !AppCatalog.selecting
-        small: true
-        iconName: "monitor"
-        text: qsTr("Open on PC")
-        Accessible.description: qsTr("Desktop on an independent display")
-        enabled: AppCatalog.independentDisplays
-        onClicked: AppCatalog.openDesktop()
+        spacing: Theme.space.xs
+
+        Button {
+            objectName: "launchDesktop"
+            small: true
+            iconName: "monitor"
+            text: qsTr("Open on PC")
+            Accessible.description: qsTr("Desktop on an independent display")
+            enabled: AppCatalog.independentDisplays
+            onClicked: AppCatalog.openDesktop()
+        }
+
+        Button {
+            objectName: "launchDesktopSize"
+            small: true
+            iconName: "sliders"
+            Accessible.name: qsTr("Display size for Open on PC")
+            enabled: AppCatalog.independentDisplays
+            onClicked: page.openDisplaySize("desktop", qsTr("Desktop"))
+        }
     }
 
     Item {
@@ -478,6 +507,14 @@ Item {
             enabled: page.canLaunch
             onTriggered: page.launch(true)
         }
+        MenuItem {
+            objectName: "appMenuDisplaySize"
+            visible: AppCatalog.independentDisplays
+            iconName: "sliders"
+            text: qsTr("Display size…")
+            enabled: page.selected !== "" && AppCatalog.ready
+            onTriggered: page.openDisplaySize(page.selected, page.selectedLabel)
+        }
         MenuSeparator {
         }
         MenuItem {
@@ -515,6 +552,256 @@ Item {
             text: qsTr("Read the list again")
             enabled: AppCatalog.ready || AppCatalog.canRetry
             onTriggered: AppCatalog.reload()
+        }
+    }
+
+    Dialog {
+        id: displaySizeDialog
+
+        property string targetKey: ""
+        property string targetLabel: ""
+        property int draftWidth: 1280
+        property int draftHeight: 720
+        property int screenWidth: 0
+        property int screenHeight: 0
+        property bool followWindow: false
+        property bool sameAsPhone: false
+        property bool hasSaved: false
+        property bool resetRequested: false
+
+        readonly property var landscapePresets: [
+            { w: 1280, h: 720, label: "1280×720" },
+            { w: 1600, h: 900, label: "1600×900" },
+            { w: 1920, h: 1080, label: "1920×1080" },
+            { w: 2560, h: 1440, label: "2560×1440" }
+        ]
+        readonly property var portraitPresets: [
+            { w: 540, h: 960, label: "540×960" },
+            { w: 720, h: 1280, label: "720×1280" },
+            { w: 1080, h: 1920, label: "1080×1920" }
+        ]
+
+        objectName: "appDisplaySizeDialog"
+        title: qsTr("Display size · %1").arg(displaySizeDialog.targetLabel)
+        acceptText: qsTr("Save")
+        rejectText: qsTr("Cancel")
+        onAccepted: {
+            if (displaySizeDialog.resetRequested) {
+                DeviceManager.clearAppDisplaySize(page.serial, displaySizeDialog.targetKey)
+                notice.show(qsTr("Reset display size for %1").arg(displaySizeDialog.targetLabel), "info")
+                return
+            }
+            const parsedWidth = appWidthField.numbers.parse(appWidthField.text)
+            const parsedHeight = appHeightField.numbers.parse(appHeightField.text)
+            const w = Number.isNaN(parsedWidth) ? displaySizeDialog.draftWidth : Math.round(parsedWidth)
+            const h = Number.isNaN(parsedHeight) ? displaySizeDialog.draftHeight : Math.round(parsedHeight)
+            const clampedW = Math.max(320, Math.min(8192, w))
+            const clampedH = Math.max(320, Math.min(8192, h))
+            DeviceManager.setAppDisplaySize(page.serial, displaySizeDialog.targetKey,
+                                            displaySizeDialog.sameAsPhone ? 0 : clampedW,
+                                            displaySizeDialog.sameAsPhone ? 0 : clampedH,
+                                            displaySizeDialog.followWindow,
+                                            displaySizeDialog.sameAsPhone)
+            notice.show(qsTr("Saved display size for %1").arg(displaySizeDialog.targetLabel), "info")
+        }
+
+        ColumnLayout {
+            width: parent.width
+            spacing: Theme.space.sm
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: Theme.space.xs
+                rowSpacing: Theme.space.xs
+
+                Repeater {
+                    model: displaySizeDialog.landscapePresets
+
+                    delegate: Button {
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        tiny: true
+                        tone: !displaySizeDialog.sameAsPhone && !displaySizeDialog.followWindow
+                              && !displaySizeDialog.resetRequested
+                              && displaySizeDialog.draftWidth === Number(modelData.w)
+                              && displaySizeDialog.draftHeight === Number(modelData.h)
+                              ? "primary" : "secondary"
+                        text: String(modelData.label)
+                        onClicked: {
+                            displaySizeDialog.draftWidth = Number(modelData.w)
+                            displaySizeDialog.draftHeight = Number(modelData.h)
+                            displaySizeDialog.sameAsPhone = false
+                            displaySizeDialog.followWindow = false
+                            displaySizeDialog.resetRequested = false
+                        }
+                    }
+                }
+            }
+
+            GridLayout {
+                Layout.fillWidth: true
+                columns: 3
+                columnSpacing: Theme.space.xs
+                rowSpacing: Theme.space.xs
+
+                Repeater {
+                    model: displaySizeDialog.portraitPresets
+
+                    delegate: Button {
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        tiny: true
+                        tone: !displaySizeDialog.sameAsPhone && !displaySizeDialog.followWindow
+                              && !displaySizeDialog.resetRequested
+                              && displaySizeDialog.draftWidth === Number(modelData.w)
+                              && displaySizeDialog.draftHeight === Number(modelData.h)
+                              ? "primary" : "secondary"
+                        text: String(modelData.label)
+                        onClicked: {
+                            displaySizeDialog.draftWidth = Number(modelData.w)
+                            displaySizeDialog.draftHeight = Number(modelData.h)
+                            displaySizeDialog.sameAsPhone = false
+                            displaySizeDialog.followWindow = false
+                            displaySizeDialog.resetRequested = false
+                        }
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.space.xs
+
+                NumberField {
+                    id: appWidthField
+
+                    objectName: "appDisplayWidthField"
+                    Layout.fillWidth: true
+                    dense: true
+                    enabled: !displaySizeDialog.sameAsPhone && !displaySizeDialog.resetRequested
+                    value: displaySizeDialog.draftWidth
+                    numbers: NumberScale {
+                        minimum: 320
+                        maximum: 8192
+                        step: 8
+                    }
+                    onSubmitted: val => {
+                        displaySizeDialog.draftWidth = Math.round(val)
+                        displaySizeDialog.sameAsPhone = false
+                        displaySizeDialog.resetRequested = false
+                    }
+                }
+
+                Text {
+                    textFormat: Text.PlainText
+                    text: "×"
+                    color: Theme.colors.textTertiary
+                    font: Theme.type.small.font
+                }
+
+                NumberField {
+                    id: appHeightField
+
+                    objectName: "appDisplayHeightField"
+                    Layout.fillWidth: true
+                    dense: true
+                    enabled: !displaySizeDialog.sameAsPhone && !displaySizeDialog.resetRequested
+                    value: displaySizeDialog.draftHeight
+                    numbers: NumberScale {
+                        minimum: 320
+                        maximum: 8192
+                        step: 8
+                    }
+                    onSubmitted: val => {
+                        displaySizeDialog.draftHeight = Math.round(val)
+                        displaySizeDialog.sameAsPhone = false
+                        displaySizeDialog.resetRequested = false
+                    }
+                }
+
+                Button {
+                    tiny: true
+                    iconName: "rotate-cw"
+                    enabled: !displaySizeDialog.sameAsPhone && !displaySizeDialog.resetRequested
+                    text: qsTr("Swap")
+                    onClicked: {
+                        const prevW = displaySizeDialog.draftWidth
+                        displaySizeDialog.draftWidth = displaySizeDialog.draftHeight
+                        displaySizeDialog.draftHeight = prevW
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.space.xs
+
+                Button {
+                    Layout.fillWidth: true
+                    tiny: true
+                    iconName: "monitor"
+                    enabled: displaySizeDialog.screenWidth > 0 && displaySizeDialog.screenHeight > 0
+                    text: qsTr("Match screen")
+                    onClicked: {
+                        displaySizeDialog.draftWidth = displaySizeDialog.screenWidth
+                        displaySizeDialog.draftHeight = displaySizeDialog.screenHeight
+                        displaySizeDialog.sameAsPhone = false
+                        displaySizeDialog.followWindow = false
+                        displaySizeDialog.resetRequested = false
+                    }
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    tiny: true
+                    tone: displaySizeDialog.sameAsPhone && !displaySizeDialog.resetRequested ? "primary" : "secondary"
+                    iconName: "phone"
+                    text: qsTr("Same as phone")
+                    onClicked: {
+                        displaySizeDialog.sameAsPhone = true
+                        displaySizeDialog.followWindow = false
+                        displaySizeDialog.resetRequested = false
+                    }
+                }
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: Theme.space.sm
+
+                Text {
+                    Layout.fillWidth: true
+                    textFormat: Text.PlainText
+                    text: qsTr("Follow the window")
+                    color: Theme.colors.textSecondary
+                    font: Theme.type.small.font
+                }
+
+                Switch {
+                    checked: displaySizeDialog.followWindow && !displaySizeDialog.resetRequested
+                    onToggled: on => {
+                        displaySizeDialog.followWindow = on
+                        if (on) {
+                            displaySizeDialog.sameAsPhone = false
+                            displaySizeDialog.resetRequested = false
+                        }
+                    }
+                }
+            }
+
+            Button {
+                Layout.fillWidth: true
+                visible: displaySizeDialog.hasSaved
+                tiny: true
+                tone: displaySizeDialog.resetRequested ? "danger" : "ghost"
+                iconName: "reset"
+                text: displaySizeDialog.resetRequested ? qsTr("Will reset to device default")
+                                                       : qsTr("Use device default")
+                onClicked: displaySizeDialog.resetRequested = !displaySizeDialog.resetRequested
+            }
         }
     }
 

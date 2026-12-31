@@ -1506,3 +1506,20 @@ TEST_CASE("R12: the shortcut list narrows to assigned shortcuts and to a search 
     hub.setQuery(QString());
     CHECK(hub.count() == 1);
 }
+
+TEST_CASE("Ctrl+Alt+CapsLock is accepted as a shortcut while standalone CapsLock stays blocked")
+{
+    const QKeyCombination combo = Commands::parseKeys(QStringLiteral("Ctrl+Alt+CapsLock"));
+    CHECK(combo.key() == Qt::Key_CapsLock);
+    CHECK(combo.keyboardModifiers() == (Qt::ControlModifier | Qt::AltModifier));
+    CHECK(Commands::portableKeys(combo) == QStringLiteral("Ctrl+Alt+CapsLock"));
+
+    const QKeyCombination bare = Commands::parseKeys(QStringLiteral("CapsLock"));
+    CHECK(bare.key() == Qt::Key_unknown);
+
+    QKeyEvent press(QEvent::KeyPress, Qt::Key_CapsLock, Qt::ControlModifier | Qt::AltModifier);
+    CHECK(Commands::keysOf(press) == combo);
+
+    QKeyEvent barePress(QEvent::KeyPress, Qt::Key_CapsLock, Qt::NoModifier);
+    CHECK(Commands::keysOf(barePress).key() == Qt::Key_unknown);
+}

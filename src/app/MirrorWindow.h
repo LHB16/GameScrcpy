@@ -112,9 +112,11 @@ public:
     void setKeymap(bool on);
     [[nodiscard]] bool keymap() const noexcept { return m_keymap; }
     void setCameraLocked(bool locked);
+    void setCursorConfined(bool confined);
     void setCursorPeek(bool on);
     void setActionWheel(const QVariantMap& wheel);
     [[nodiscard]] bool cameraLocked() const noexcept { return m_locked; }
+    [[nodiscard]] bool cursorConfined() const noexcept { return m_cursorConfined; }
     void setForeground(bool front);
     void setTextInput(bool on);
     [[nodiscard]] bool textInput() const noexcept { return m_textInput; }
@@ -217,6 +219,7 @@ private:
     void applyPointer();
     void applyScreenAsleep();
     [[nodiscard]] bool pinCursor(std::uintptr_t window) const;
+    [[nodiscard]] bool confineCursor(std::uintptr_t window) const;
     void restoreClip();
     void applyClaims();
     void windowSizeSettled();
@@ -268,6 +271,7 @@ private:
     QPointF m_scroll;
     bool m_keymap = false;
     bool m_locked = false;
+    bool m_cursorConfined = false;
     bool m_peek = false;
     bool m_textInput = false;
     bool m_foreground = false;

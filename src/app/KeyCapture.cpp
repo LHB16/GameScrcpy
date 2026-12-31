@@ -43,6 +43,14 @@ bool modifierKey(int key)
     }
 }
 
+bool blockedShortcutKey(int key, Qt::KeyboardModifiers modifiers)
+{
+    if (key == Qt::Key_CapsLock) {
+        return !modifiers.testAnyFlags(Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    }
+    return modifierKey(key);
+}
+
 }
 
 KeyCapture::KeyCapture(QQuickItem* parent) : QQuickItem(parent)
@@ -65,7 +73,7 @@ void KeyCapture::keyPressEvent(QKeyEvent* event)
         return;
     }
     event->accept();
-    if (event->isAutoRepeat() || modifierKey(event->key())) {
+    if (event->isAutoRepeat() || blockedShortcutKey(event->key(), event->modifiers())) {
         return;
     }
     if (event->key() == Qt::Key_Escape && event->modifiers() == Qt::NoModifier && !m_recordsEscape) {

@@ -57,6 +57,39 @@ bool pinCursorInClientArea(std::uintptr_t window, double x, double y) noexcept
     return ClipCursor(&area) != FALSE;
 }
 
+std::optional<ScreenArea> confinedArea(const ScreenArea& client, const AreaShare& share) noexcept
+{
+    if (client.width <= 0 || client.height <= 0 || !std::isfinite(share.left) || !std::isfinite(share.top) ||
+        !std::isfinite(share.width) || !std::isfinite(share.height) || share.width <= 0.0 || share.height <= 0.0) {
+        return std::nullopt;
+    }
+    const double clampedLeft = std::clamp(share.left, 0.0, 1.0);
+    const double clampedTop = std::clamp(share.top, 0.0, 1.0);
+    const double clampedRight = std::clamp(share.left + share.width, clampedLeft, 1.0);
+    const double clampedBottom = std::clamp(share.top + share.height, clampedTop, 1.0);
+    const int left = client.x + static_cast<int>(std::min<long>(std::lround(client.width * clampedLeft), client.width - 1));
+    const int top = client.y + static_cast<int>(std::min<long>(std::lround(client.height * clampedTop), client.height - 1));
+    const int right = std::max(left + 1,
+                               client.x + static_cast<int>(std::clamp<long>(std::lround(client.width * clampedRight), 1, client.width)));
+    const int bottom = std::max(top + 1,
+                                client.y + static_cast<int>(std::clamp<long>(std::lround(client.height * clampedBottom), 1, client.height)));
+    return ScreenArea{left, top, right - left, bottom - top};
+}
+
+bool confineCursorInClientArea(std::uintptr_t window, const AreaShare& share) noexcept
+{
+    const std::optional<ScreenArea> client = clientArea(window);
+    const std::optional<ScreenArea> box = client ? confinedArea(*client, share) : std::nullopt;
+    if (!box) {
+        return false;
+    }
+    if (clipMatches(*box)) {
+        return true;
+    }
+    const RECT area{box->x, box->y, box->x + box->width, box->y + box->height};
+    return ClipCursor(&area) != FALSE;
+}
+
 void releaseCursorClip() noexcept
 {
     ClipCursor(nullptr);

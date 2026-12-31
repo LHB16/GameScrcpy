@@ -1266,6 +1266,7 @@ DeviceFacts DeviceManager::factsOf(const Row& row) const
     facts.keymap = keymapOf(row);
     facts.hasProfile = effectiveProfile(row) != nullptr;
     facts.cameraLocked = cameraLockedFor(row.serial);
+    facts.cursorConfined = cursorConfinedFor(row.serial);
     facts.keyHints = m_keyHints;
     facts.profiles = m_library != nullptr ? m_library->usableCount() : 0;
     facts.apps = row.host.isEmpty() && hasCapability(row, protocol::Welcome::kApps) && row.demo == nullptr;
@@ -1480,6 +1481,11 @@ bool DeviceManager::setWindowSize(const QString& serial, int width, int height)
     if (independent) {
         static_cast<void>(row.controller->resizeAppDisplay(applied));
     }
+    if (row.demo == nullptr) {
+        saveWindowSizeEntry(row.deviceId, windowSizeTarget(row),
+                            settings::SavedWindowSize{applied.width(), applied.height(), row.mirror->followWindowSize(),
+                                                      false});
+    }
     return true;
 }
 
@@ -1507,9 +1513,121 @@ void DeviceManager::setFollowWindowSize(const QString& serial, bool on)
         return;
     }
     row.mirror->setFollowWindowSize(on);
+    if (row.demo == nullptr) {
+        const QSize current = !row.mirror->pictureSize().isEmpty() ? row.mirror->pictureSize()
+                                                                   : row.mirror->windowPixels();
+        saveWindowSizeEntry(row.deviceId, windowSizeTarget(row),
+                            settings::SavedWindowSize{current.width(), current.height(), on, false});
+    }
     if (on && row.controller != nullptr && row.controller->showsAppDisplay()) {
         row.mirror->syncWindowSize();
     }
+}
+
+QString DeviceManager::windowSizeTarget(const Row& row) const
+{
+    if (row.source == RowSource::AppDisplay) {
+        return row.appPackage.isEmpty() ? QStringLiteral("desktop") : row.appPackage;
+    }
+    return QStringLiteral("mirror");
+}
+
+std::optional<settings::SavedWindowSize> DeviceManager::savedWindowSize(const QString& deviceId,
+                                                                        const QString& target) const
+{
+    if (deviceId.isEmpty() || target.isEmpty()) {
+        return std::nullopt;
+    }
+    const settings::DeviceSettings device = m_settings.device(deviceId.toStdString());
+    const auto found = device.windowSizes.find(target.toStdString());
+    if (found == device.windowSizes.end()) {
+        return std::nullopt;
+    }
+    return found->second;
+}
+
+void DeviceManager::saveWindowSizeEntry(const QString& deviceId, const QString& target,
+                                        const settings::SavedWindowSize& entry)
+{
+    if (deviceId.isEmpty() || target.isEmpty()) {
+        return;
+    }
+    settings::DeviceSettings device = m_settings.device(deviceId.toStdString());
+    const std::string key = target.toStdString();
+    if (entry == settings::SavedWindowSize{}) {
+        if (device.windowSizes.erase(key) == 0) {
+            return;
+        }
+    } else {
+        device.windowSizes[key] = entry;
+    }
+    m_settings.setDevice(deviceId.toStdString(), device);
+}
+
+QVariantMap DeviceManager::appDisplaySize(const QString& serial, const QString& target) const
+{
+    QVariantMap out;
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return out;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    QSize screen;
+    if (row.mirror != nullptr) {
+        screen = row.mirror->screenWorkAreaPixels();
+    } else if (const QScreen* primary = QGuiApplication::primaryScreen(); primary != nullptr) {
+        const qreal ratio = primary->devicePixelRatio() > 0 ? primary->devicePixelRatio() : 1.0;
+        const QSize available = primary->availableGeometry().size();
+        screen = QSize(std::max(1, qRound(available.width() * ratio)),
+                       std::max(1, qRound(available.height() * ratio)));
+    }
+    out.insert(QStringLiteral("screenWidth"), screen.width());
+    out.insert(QStringLiteral("screenHeight"), screen.height());
+    const std::optional<settings::SavedWindowSize> saved = savedWindowSize(row.deviceId, target);
+    if (saved) {
+        out.insert(QStringLiteral("hasSaved"), true);
+        out.insert(QStringLiteral("width"), saved->width);
+        out.insert(QStringLiteral("height"), saved->height);
+        out.insert(QStringLiteral("followWindow"), saved->followWindow);
+        out.insert(QStringLiteral("sameAsPhone"), saved->sameAsPhone);
+    } else {
+        const settings::IndependentDisplay global = m_settings.effective(row.deviceId.toStdString()).independentDisplay;
+        out.insert(QStringLiteral("hasSaved"), false);
+        out.insert(QStringLiteral("width"), global.width);
+        out.insert(QStringLiteral("height"), global.height);
+        out.insert(QStringLiteral("followWindow"), global.size == settings::AppDisplayPreset::Window);
+        out.insert(QStringLiteral("sameAsPhone"), global.size == settings::AppDisplayPreset::Same);
+    }
+    return out;
+}
+
+void DeviceManager::setAppDisplaySize(const QString& serial, const QString& target, int width, int height,
+                                      bool followWindow, bool sameAsPhone)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || target.isEmpty()) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.demo != nullptr || row.deviceId.isEmpty()) {
+        return;
+    }
+    const int w = sameAsPhone ? 0 : std::clamp(width, 0, settings::SavedWindowSize::kMaxSide);
+    const int h = sameAsPhone ? 0 : std::clamp(height, 0, settings::SavedWindowSize::kMaxSide);
+    saveWindowSizeEntry(row.deviceId, target, settings::SavedWindowSize{w, h, followWindow, sameAsPhone});
+}
+
+void DeviceManager::clearAppDisplaySize(const QString& serial, const QString& target)
+{
+    const int index = indexOf(serial);
+    if (index < 0 || target.isEmpty()) {
+        return;
+    }
+    const Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.demo != nullptr || row.deviceId.isEmpty()) {
+        return;
+    }
+    saveWindowSizeEntry(row.deviceId, target, settings::SavedWindowSize{});
 }
 
 void DeviceManager::setEditing(const QString& serial, bool on)
@@ -1984,7 +2102,15 @@ void DeviceManager::showAdbConsole(const QString& serial)
 
 bool DeviceManager::telemetryWanted(const Row& row) const
 {
-    return row.statsDrawerOpen || m_statsWindows.contains(row.serial);
+    if (row.statsDrawerOpen || m_statsWindows.contains(row.serial)) {
+        return true;
+    }
+    if (!phoneStatusOn(row) || row.mirror == nullptr) {
+        return false;
+    }
+    const QString fields =
+        QString::fromStdString(m_settings.effective(row.deviceId.toStdString()).display.phoneStatusFields);
+    return PhoneStatus::needsTelemetry(fields);
 }
 
 PhoneTelemetry* DeviceManager::ensureTelemetry(Row& row)
@@ -4559,8 +4685,13 @@ void DeviceManager::openMirror(Row& row)
     row.mirror->setSharpness(display.sharpness / 100.0);
     row.mirror->setTitleBarFixed(display.titleBar == settings::TitleBarMode::Fixed);
     row.mirror->setToolbarMode(display.toolbar);
-    row.mirror->setFollowWindowSize(m_settings.effective(row.deviceId.toStdString()).independentDisplay.size ==
-                                    settings::AppDisplayPreset::Window);
+    const std::optional<settings::SavedWindowSize> savedSize = savedWindowSize(row.deviceId, windowSizeTarget(row));
+    const bool followWindow =
+        row.source == RowSource::AppDisplay &&
+        (savedSize ? savedSize->followWindow
+                   : (m_settings.effective(row.deviceId.toStdString()).independentDisplay.size ==
+                      settings::AppDisplayPreset::Window));
+    row.mirror->setFollowWindowSize(followWindow);
     row.filters.clear();
     applyFilters(row);
     if (QQmlEngine* engine = m_engine.data(); engine != nullptr) {
@@ -4581,6 +4712,11 @@ void DeviceManager::openMirror(Row& row)
         if (resized.controller != nullptr && resized.controller->showsAppDisplay()) {
             static_cast<void>(resized.controller->resizeAppDisplay(pixels));
         }
+        if (resized.demo == nullptr && resized.mirror != nullptr) {
+            saveWindowSizeEntry(resized.deviceId, windowSizeTarget(resized),
+                                settings::SavedWindowSize{pixels.width(), pixels.height(),
+                                                          resized.mirror->followWindowSize(), false});
+        }
     });
     row.mirror->setScreenAsleep(!row.phoneAwake);
     connect(row.mirror, &MirrorWindow::filterStatusChanged, this, [this, serial] { checkBudget(serial); });
@@ -4593,6 +4729,25 @@ void DeviceManager::openMirror(Row& row)
     connect(row.mirror, &MirrorWindow::pictureAreaChanged, this, [this, serial](const QRectF& share) {
         if (m_grid == nullptr || !m_grid->holds(serial)) {
             m_input->setPictureArea(serial, share);
+        }
+        const int at = indexOf(serial);
+        if (at < 0) {
+            return;
+        }
+        Row& resized = m_rows[static_cast<std::size_t>(at)];
+        if (resized.mirror == nullptr || resized.mirror->editor() != nullptr) {
+            return;
+        }
+        const QSize size = resized.mirror->pictureSize();
+        if (!size.isEmpty() && size != resized.lastLayoutSize) {
+            resized.lastLayoutSize = size;
+            const std::shared_ptr<const input::Profile> base = m_override != nullptr ? m_override : resized.profile;
+            if (base != nullptr && !base->layouts.empty()) {
+                applyProfile(resized);
+                if (m_input != nullptr && m_input->target() == serial) {
+                    syncInputProfile();
+                }
+            }
         }
     });
     connect(row.mirror, &MirrorWindow::cursorTouched, this,
@@ -4756,6 +4911,11 @@ void DeviceManager::openMirror(Row& row)
     }
     if (!placeInGrid(row)) {
         row.mirror->show();
+        if (savedSize && !savedSize->sameAsPhone && savedSize->width >= 320 && savedSize->height >= 320 &&
+            !(row.source == RowSource::AppDisplay && savedSize->followWindow)) {
+            row.mirror->applyWindowSize(QSize(savedSize->width, savedSize->height),
+                                        row.source == RowSource::AppDisplay);
+        }
         stepAside(*row.mirror);
     }
     foregroundChanged();
@@ -5625,6 +5785,29 @@ void DeviceManager::setCameraLocked(const QString& serial, bool locked)
 {
     aimAt(serial);
     m_input->setCameraLock(locked ? input::Switch::On : input::Switch::Off);
+}
+
+void DeviceManager::setCursorConfined(const QString& serial, bool confined)
+{
+    const int index = indexOf(serial);
+    if (index < 0) {
+        return;
+    }
+    Row& row = m_rows[static_cast<std::size_t>(index)];
+    if (row.mirror == nullptr) {
+        return;
+    }
+    row.mirror->setCursorConfined(confined);
+    row.mirror->showToast(confined ? tr("Mouse confined to screen") : tr("Mouse free"),
+                          confined ? QStringLiteral("lock") : QStringLiteral("unlock"));
+    rowChanged(index);
+}
+
+bool DeviceManager::cursorConfinedFor(const QString& serial) const
+{
+    const int index = indexOf(serial);
+    return index >= 0 && m_rows[static_cast<std::size_t>(index)].mirror != nullptr &&
+           m_rows[static_cast<std::size_t>(index)].mirror->cursorConfined();
 }
 
 bool DeviceManager::keymapOf(const Row& row) const
@@ -6574,8 +6757,20 @@ void DeviceManager::stepProfile(const QString& serial, int step)
 
 std::shared_ptr<const input::Profile> DeviceManager::effectiveProfile(const Row& row) const
 {
-    return profileInUse(row.mirror != nullptr ? row.mirror->editor() : nullptr,
-                        m_override != nullptr ? m_override : row.profile);
+    const std::shared_ptr<const input::Profile> base =
+        profileInUse(row.mirror != nullptr ? row.mirror->editor() : nullptr,
+                     m_override != nullptr ? m_override : row.profile);
+    if (base != nullptr && row.mirror != nullptr && row.mirror->editor() == nullptr && !base->layouts.empty()) {
+        const QSize size = row.mirror->pictureSize();
+        if (size.width() > 0 && size.height() > 0 && size.width() <= 65535 && size.height() <= 65535 &&
+            input::findSizeLayout(*base, static_cast<std::uint16_t>(size.width()),
+                                  static_cast<std::uint16_t>(size.height())) != nullptr) {
+            return std::make_shared<const input::Profile>(
+                input::withSizeLayout(*base, static_cast<std::uint16_t>(size.width()),
+                                      static_cast<std::uint16_t>(size.height())));
+        }
+    }
+    return base;
 }
 
 QString DeviceManager::rememberedProfile(const Row& row) const
@@ -11004,6 +11199,7 @@ void DeviceManager::setPhoneStatus(const QString& serial, bool on)
         m_settings.setDeviceValue(deviceId, QStringLiteral("display.phoneStatus"), on);
     }
     if (const int at = indexOf(serial); at >= 0) {
+        syncTelemetryLifecycle(m_rows[static_cast<std::size_t>(at)]);
         syncPhoneStatus(m_rows[static_cast<std::size_t>(at)]);
     }
 }
@@ -11019,15 +11215,22 @@ bool DeviceManager::phoneStatusOn(const Row& row) const
 void DeviceManager::syncPhoneStatus(Row& row)
 {
     const bool on = phoneStatusOn(row);
-    const bool available = hasCapability(row, protocol::Welcome::kDeviceStatus);
+    const bool available = hasCapability(row, protocol::Welcome::kDeviceStatus) ||
+                           hasCapability(row, protocol::Welcome::kDeviceTelemetry);
     const bool shown = on && row.mirror != nullptr;
     if (row.controller != nullptr) {
         row.controller->setStatusReports(shown);
     }
     if (!shown || !available) {
         row.phoneStatusText.clear();
-    } else if (row.demo != nullptr) {
-        row.phoneStatusText = PhoneStatus::of(row.demo->status()).text();
+    } else {
+        if (row.demo != nullptr) {
+            row.lastPhoneStatus = PhoneStatus::of(row.demo->status());
+        }
+        const QString fields =
+            QString::fromStdString(m_settings.effective(row.deviceId.toStdString()).display.phoneStatusFields);
+        const QVariantMap telemetry = row.telemetryModel != nullptr ? row.telemetryModel->current() : QVariantMap{};
+        row.phoneStatusText = row.lastPhoneStatus.textFor(fields, telemetry);
     }
     if (row.mirror != nullptr) {
         row.mirror->setPhoneStatus(QVariantMap{{QStringLiteral("available"), available},
@@ -11043,10 +11246,10 @@ void DeviceManager::phoneStatusArrived(const QString& serial, const protocol::De
         return;
     }
     Row& row = m_rows[static_cast<std::size_t>(index)];
+    row.lastPhoneStatus = PhoneStatus::of(status);
     if (row.mirror == nullptr || !phoneStatusOn(row)) {
         return;
     }
-    row.phoneStatusText = PhoneStatus::of(status).text();
     syncPhoneStatus(row);
 }
 
@@ -11095,6 +11298,13 @@ void DeviceManager::pushTelemetrySample(Row& row, const Measures* measures)
         input.streamFps = row.demo->framesPerSecond();
     }
     row.telemetryModel->record(input);
+    if (phoneStatusOn(row) && row.mirror != nullptr) {
+        const QString fields =
+            QString::fromStdString(m_settings.effective(row.deviceId.toStdString()).display.phoneStatusFields);
+        if (PhoneStatus::needsTelemetry(fields)) {
+            syncPhoneStatus(row);
+        }
+    }
 }
 
 std::shared_ptr<ControlChannel> DeviceManager::channelOf(const Row& row)
@@ -11256,6 +11466,7 @@ void DeviceManager::applyLiveSettingsNow()
             followApp(row);
         }
         syncCompanion(row);
+        syncTelemetryLifecycle(row);
         syncPhoneStatus(row);
         rowChanged(static_cast<int>(i));
     }
@@ -12373,7 +12584,23 @@ void DeviceManager::openAppDisplay(const Row& phone, const QString& package, con
         showLatencyTest(measured);
         rowChanged(index);
     });
-    controller->start(transport, m_settings.effective(deviceId));
+    settings::Settings startSettings = m_settings.effective(deviceId);
+    const QString sizeTarget = desktop ? QStringLiteral("desktop") : package;
+    if (const std::optional<settings::SavedWindowSize> saved = savedWindowSize(phone.deviceId, sizeTarget)) {
+        if (saved->sameAsPhone) {
+            startSettings.independentDisplay.size = settings::AppDisplayPreset::Same;
+        } else if (saved->followWindow) {
+            startSettings.independentDisplay.size = settings::AppDisplayPreset::Window;
+            if (saved->width >= 320 && saved->height >= 320) {
+                controller->setAppDisplayWindowSize(QSize(saved->width, saved->height));
+            }
+        } else if (saved->width >= 320 && saved->height >= 320) {
+            startSettings.independentDisplay.size = settings::AppDisplayPreset::Custom;
+            startSettings.independentDisplay.width = saved->width;
+            startSettings.independentDisplay.height = saved->height;
+        }
+    }
+    controller->start(transport, startSettings);
 }
 
 void DeviceManager::appDisplayChanged(const QString& key, const session::SessionState& state)

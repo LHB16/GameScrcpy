@@ -1393,3 +1393,27 @@ TEST_CASE("bytes that are no UTF-8 do not stop the settings from being written")
     CHECK(json.find("10.0.0.2:5555") != std::string::npos);
     CHECK(load<Settings>(json).usable);
 }
+
+TEST_CASE("saved window sizes and phone status customization survive save and load")
+{
+    Settings settings;
+    settings.display.phoneStatusFields = "battery,temp,fps";
+    settings.display.phoneStatusCharts = "fps,latency,cpu";
+    settings.display.phoneStatusPinned = true;
+    settings.display.phoneStatusX = 250;
+    settings.display.phoneStatusY = 750;
+    const Loaded<Settings> loaded = load<Settings>(save(settings));
+    CHECK(loaded.usable);
+    CHECK(loaded.diagnostics.empty());
+    CHECK(loaded.document.display == settings.display);
+
+    Devices devices;
+    DeviceSettings device;
+    device.windowSizes["com.miHoYo.GenshinImpact.vn"] = SavedWindowSize{1920, 1080, false, false};
+    device.windowSizes["desktop"] = SavedWindowSize{1600, 900, true, false};
+    devices.byId["aid:abc"] = device;
+    const Loaded<Devices> loadedDevices = load<Devices>(save(devices));
+    CHECK(loadedDevices.usable);
+    CHECK(loadedDevices.diagnostics.empty());
+    CHECK(loadedDevices.document == devices);
+}

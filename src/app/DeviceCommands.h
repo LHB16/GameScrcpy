@@ -37,6 +37,7 @@ struct DeviceFacts {
     bool keymap = false;
     bool hasProfile = false;
     bool cameraLocked = false;
+    bool cursorConfined = false;
     bool keyHints = false;
     int profiles = 0;
     bool screenControl = false;
@@ -111,6 +112,7 @@ public:
     virtual void focusToolbar(const QString&) {}
     virtual void setKeymap(const QString& serial, bool on) = 0;
     virtual void setCameraLocked(const QString& serial, bool locked) = 0;
+    virtual void setCursorConfined(const QString&, bool) {}
     virtual void setKeyHints(const QString& serial, bool shown) = 0;
     virtual void stepProfile(const QString& serial, int step) = 0;
     virtual void endWireless(const QString& serial) = 0;

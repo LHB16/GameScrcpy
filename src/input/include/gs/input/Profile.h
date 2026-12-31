@@ -626,11 +626,42 @@ struct ScreenSettings {
     friend bool operator==(const ScreenSettings&, const ScreenSettings&) = default;
 };
 
+struct ControlPlacement {
+    std::string id;
+    Anchor anchor = Anchor::TopLeft;
+    Vec2 offset{0.0, 0.0};
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.identifier("id", m.id);
+        v.choice("anchor", m.anchor, kAnchorNames);
+        v.vec2("offset", m.offset, -2.0, 2.0);
+    }
+
+    friend bool operator==(const ControlPlacement&, const ControlPlacement&) = default;
+};
+
+struct SizeLayout {
+    std::array<std::uint16_t, 2> size{0, 0};
+    std::vector<ControlPlacement> placements;
+
+    template <typename V, typename Self>
+    static void visit(V& v, Self& m)
+    {
+        v.integerPair("size", m.size, 0, 65535);
+        v.list("placements", m.placements);
+    }
+
+    friend bool operator==(const SizeLayout&, const SizeLayout&) = default;
+};
+
 struct Profile {
     Meta meta;
     ScreenSettings screen;
     std::vector<Control> controls;
     std::vector<Variable> vars;
+    std::vector<SizeLayout> layouts;
     GamepadMode gamepad = GamepadMode::Map;
 
     template <typename V, typename Self>
@@ -643,6 +674,7 @@ struct Profile {
         v.choice("gamepad", m.gamepad, kGamepadModeNames);
         v.list("controls", m.controls);
         v.list("vars", m.vars);
+        v.list("layouts", m.layouts);
     }
 
     friend bool operator==(const Profile&, const Profile&) = default;
@@ -724,5 +756,11 @@ struct CursorClaim {
 };
 
 [[nodiscard]] std::vector<CursorClaim> cursorClaimChords(const Profile& profile);
+
+[[nodiscard]] const SizeLayout* findSizeLayout(const Profile& profile, std::uint16_t width,
+                                               std::uint16_t height) noexcept;
+[[nodiscard]] Profile withSizeLayout(const Profile& profile, std::uint16_t width, std::uint16_t height);
+void captureSizeLayout(Profile& profile, std::uint16_t width, std::uint16_t height);
+bool removeSizeLayout(Profile& profile, std::uint16_t width, std::uint16_t height);
 
 }

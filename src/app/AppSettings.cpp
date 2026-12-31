@@ -1262,6 +1262,48 @@ void AppSettings::resetTours()
     emit welcomeTourChanged();
 }
 
+void AppSettings::skipAllTours()
+{
+    static constexpr std::array<std::string_view, 10> kAllTours{
+        "welcome",  "devices", "mirror",     "keymap",   "logic",
+        "profiles", "tasks",   "extensions", "settings", "assistant",
+    };
+    settings::Settings next = m_file.document();
+    bool changedTours = false;
+    const auto beforeSize = next.hints.tours.size();
+    std::erase_if(next.hints.tours, [](const std::string& entry) { return entry.starts_with("welcome/"); });
+    if (next.hints.tours.size() != beforeSize) {
+        changedTours = true;
+    }
+    for (const std::string_view key : kAllTours) {
+        if (next.hints.tours.size() >= settings::Hints::kMaxTours) {
+            break;
+        }
+        if (std::ranges::find(next.hints.tours, key) == next.hints.tours.end()) {
+            next.hints.tours.emplace_back(key);
+            changedTours = true;
+        }
+    }
+    const bool changedHints = !next.hints.mirrorToolbar || !next.hints.setupGuide;
+    next.hints.mirrorToolbar = true;
+    next.hints.setupGuide = true;
+    if (next.hints.welcomeLater != 0) {
+        next.hints.welcomeLater = 0;
+        changedTours = true;
+    }
+    if (!changedTours && !changedHints) {
+        return;
+    }
+    m_file.update(next);
+    if (changedHints) {
+        emit hintsChanged();
+    }
+    if (changedTours) {
+        emit toursChanged();
+        emit welcomeTourChanged();
+    }
+}
+
 void AppSettings::setToursQuiet(bool quiet)
 {
     if (quiet == m_toursQuiet) {

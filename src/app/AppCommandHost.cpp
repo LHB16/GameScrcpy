@@ -155,6 +155,11 @@ void AppCommandHost::setCameraLocked(const QString& serial, bool locked)
     m_devices.setCameraLocked(serial, locked);
 }
 
+void AppCommandHost::setCursorConfined(const QString& serial, bool confined)
+{
+    m_devices.setCursorConfined(serial, confined);
+}
+
 void AppCommandHost::setKeyHints(const QString&, bool shown)
 {
     m_devices.setKeyHints(shown);

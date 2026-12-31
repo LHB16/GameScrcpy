@@ -6,7 +6,9 @@
 
 #include <limits>
 
+using gs::platform::AreaShare;
 using gs::platform::clipMatches;
+using gs::platform::confinedArea;
 using gs::platform::pinnedArea;
 using gs::platform::releaseCursorClip;
 using gs::platform::ScreenArea;
@@ -48,4 +50,25 @@ TEST_CASE("R12: the clip is only the wanted pixel, so one the system cleared or 
 
     releaseCursorClip();
     CHECK_FALSE(clipMatches(wantedArea));
+}
+
+TEST_CASE("cursor confinement clamps a share rect inside the client area")
+{
+    const ScreenArea client{100, 200, 1000, 500};
+    const std::optional<ScreenArea> inner = confinedArea(client, AreaShare{0.1, 0.2, 0.8, 0.6});
+    REQUIRE(inner.has_value());
+    CHECK(inner->x == 200);
+    CHECK(inner->y == 300);
+    CHECK(inner->width == 800);
+    CHECK(inner->height == 300);
+
+    const std::optional<ScreenArea> clamped = confinedArea(client, AreaShare{-0.5, 0.0, 2.0, 2.0});
+    REQUIRE(clamped.has_value());
+    CHECK(clamped->x == 100);
+    CHECK(clamped->y == 200);
+    CHECK(clamped->width == 1000);
+    CHECK(clamped->height == 500);
+
+    CHECK_FALSE(confinedArea(client, AreaShare{0.0, 0.0, 0.0, 1.0}).has_value());
+    CHECK_FALSE(confinedArea(ScreenArea{0, 0, 0, 500}, AreaShare{0.0, 0.0, 1.0, 1.0}).has_value());
 }

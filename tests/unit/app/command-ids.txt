@@ -70,6 +70,7 @@ hub.profiles
 hub.tasks
 hub.extensions
 hub.settings
+mirror.confineCursor
 mirror.pixelPerfect
 mirror.record
 settings.search

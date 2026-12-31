@@ -1169,7 +1169,7 @@ void keepListMembers(Json& written, const Json& base, const char* name, Full ful
 bool knownRootKey(std::string_view key) noexcept
 {
     return key == "format" || key == "version" || key == "meta" || key == "screen" || key == "gamepad" ||
-           key == "controls" || key == "vars";
+           key == "controls" || key == "vars" || key == "layouts";
 }
 
 void keepUnchanged(Json& written, const Profile& profile, const Json& base)
@@ -2144,6 +2144,64 @@ std::vector<InputConflict> inputConflicts(const Profile& profile)
         }
     }
     return conflicts;
+}
+
+const SizeLayout* findSizeLayout(const Profile& profile, std::uint16_t width, std::uint16_t height) noexcept
+{
+    if (width == 0 || height == 0) {
+        return nullptr;
+    }
+    const auto found = std::ranges::find_if(profile.layouts, [width, height](const SizeLayout& layout) {
+        return layout.size[0] == width && layout.size[1] == height;
+    });
+    return found != profile.layouts.end() ? &*found : nullptr;
+}
+
+Profile withSizeLayout(const Profile& profile, std::uint16_t width, std::uint16_t height)
+{
+    const SizeLayout* layout = findSizeLayout(profile, width, height);
+    if (layout == nullptr) {
+        return profile;
+    }
+    Profile result = profile;
+    for (const ControlPlacement& placement : layout->placements) {
+        const auto control = std::ranges::find(result.controls, placement.id, &Control::id);
+        if (control != result.controls.end()) {
+            control->anchor = placement.anchor;
+            control->offset = placement.offset;
+        }
+    }
+    return result;
+}
+
+void captureSizeLayout(Profile& profile, std::uint16_t width, std::uint16_t height)
+{
+    if (width == 0 || height == 0) {
+        return;
+    }
+    SizeLayout captured;
+    captured.size = {width, height};
+    captured.placements.reserve(profile.controls.size());
+    for (const Control& control : profile.controls) {
+        captured.placements.push_back(ControlPlacement{control.id, control.anchor, control.offset});
+    }
+    const auto found = std::ranges::find_if(profile.layouts, [width, height](const SizeLayout& layout) {
+        return layout.size[0] == width && layout.size[1] == height;
+    });
+    if (found != profile.layouts.end()) {
+        *found = std::move(captured);
+    } else {
+        profile.layouts.push_back(std::move(captured));
+    }
+}
+
+bool removeSizeLayout(Profile& profile, std::uint16_t width, std::uint16_t height)
+{
+    const std::size_t before = profile.layouts.size();
+    std::erase_if(profile.layouts, [width, height](const SizeLayout& layout) {
+        return layout.size[0] == width && layout.size[1] == height;
+    });
+    return profile.layouts.size() != before;
 }
 
 }

@@ -612,6 +612,18 @@ void MirrorWindow::setCameraLocked(bool locked)
     }
 }
 
+void MirrorWindow::setCursorConfined(bool confined)
+{
+    if (confined == m_cursorConfined) {
+        return;
+    }
+    m_cursorConfined = confined;
+    if (m_overlay != nullptr) {
+        m_overlay->setProperty("cursorConfined", confined);
+    }
+    applyPointer();
+}
+
 void MirrorWindow::setCursorPeek(bool on)
 {
     if (on == m_peek) {
@@ -1256,15 +1268,23 @@ std::vector<input::Chord> MirrorWindow::liveClaims() const
 void MirrorWindow::applyPointer()
 {
     const bool captured = m_keymap && m_locked && !m_peek && !m_textInput && !m_mini && !arranging();
+    const bool confined = !captured && m_cursorConfined && !m_mini && !arranging();
     m_pointer->setCapturing(captured);
     reportPhoneCursor();
     applyClaims();
-    if (captured && m_foreground && !windowStates().testFlag(Qt::WindowMinimized)) {
+    if (m_foreground && !windowStates().testFlag(Qt::WindowMinimized)) {
         const auto window = static_cast<std::uintptr_t>(winId());
         if (platform::isInFront(window)) {
-            setCursor(Qt::BlankCursor);
-            m_clipped = pinCursor(window);
-            return;
+            if (captured) {
+                setCursor(Qt::BlankCursor);
+                m_clipped = pinCursor(window);
+                return;
+            }
+            if (confined) {
+                unsetCursor();
+                m_clipped = confineCursor(window);
+                return;
+            }
         }
     }
     unsetCursor();
@@ -1280,15 +1300,45 @@ bool MirrorWindow::pinCursor(std::uintptr_t window) const
            platform::pinCursorInClientArea(window, center.x() / width(), center.y() / height());
 }
 
+bool MirrorWindow::confineCursor(std::uintptr_t window) const
+{
+    if (width() <= 0 || height() <= 0) {
+        return false;
+    }
+    QRectF picture = pictureInWindow();
+    if (picture.isEmpty()) {
+        picture = pictureView();
+    }
+    if (picture.isEmpty()) {
+        return false;
+    }
+    const platform::AreaShare share{
+        picture.left() / width(),
+        picture.top() / height(),
+        picture.width() / width(),
+        picture.height() / height(),
+    };
+    return platform::confineCursorInClientArea(window, share);
+}
+
 void MirrorWindow::restoreClip()
 {
-    if (!m_clipped) {
+    const bool captured = m_keymap && m_locked && !m_peek && !m_textInput && !m_mini && !arranging();
+    const bool confined = !captured && m_cursorConfined && !m_mini && !arranging();
+    if (!m_clipped && !confined) {
         return;
     }
     const auto window = static_cast<std::uintptr_t>(winId());
     if (m_foreground && platform::isInFront(window) && !windowStates().testFlag(Qt::WindowMinimized)) {
-        m_clipped = pinCursor(window);
-        return;
+        if (captured) {
+            m_clipped = pinCursor(window);
+            return;
+        }
+        if (confined) {
+            unsetCursor();
+            m_clipped = confineCursor(window);
+            return;
+        }
     }
     if (std::exchange(m_clipped, false)) {
         unsetCursor();

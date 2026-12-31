@@ -961,6 +961,19 @@ Item {
                     }
 
                     Button {
+                        objectName: "skipAllTours"
+                        visible: tour.settings !== null && typeof tour.settings.skipAllTours === "function"
+                        tiny: true
+                        tone: "ghost"
+                        focusPolicy: Qt.TabFocus
+                        text: qsTr("Skip all tutorials")
+                        onClicked: {
+                            tour.settings.skipAllTours()
+                            tour.cancel()
+                        }
+                    }
+
+                    Button {
                         objectName: "later"
                         visible: tour.wholeApp || !tour.last
                         tiny: true
