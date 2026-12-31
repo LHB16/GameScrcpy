@@ -6,7 +6,6 @@
 
 #include <atomic>
 #include <future>
-#include <map>
 #include <mutex>
 #include <thread>
 #include <utility>
@@ -31,43 +30,84 @@ constexpr std::uint32_t kMetaCapsLockOn = 0x100000;
 constexpr std::uint32_t kMetaNumLockOn = 0x200000;
 constexpr std::uint32_t kMetaScrollLockOn = 0x400000;
 
-void updateModifier(KeyModifiers& mods, std::uint32_t vkCode, bool down) noexcept
+constexpr std::uint32_t kExtendedKeyFlag = 0x10000U;
+
+std::uint32_t keyIdFor(std::uint32_t vkCode, bool extended) noexcept
+{
+    return vkCode | (extended ? kExtendedKeyFlag : 0U);
+}
+
+TrackedKeyKind trackedKeyKind(std::uint32_t vkCode) noexcept
 {
     switch (vkCode) {
     case VK_LSHIFT:
-        mods.shiftLeft = down;
-        break;
+        return TrackedKeyKind::ShiftLeft;
     case VK_RSHIFT:
+        return TrackedKeyKind::ShiftRight;
+    case VK_SHIFT:
+        return TrackedKeyKind::Shift;
+    case VK_LMENU:
+        return TrackedKeyKind::AltLeft;
+    case VK_RMENU:
+        return TrackedKeyKind::AltRight;
+    case VK_MENU:
+        return TrackedKeyKind::Alt;
+    case VK_LCONTROL:
+        return TrackedKeyKind::CtrlLeft;
+    case VK_RCONTROL:
+        return TrackedKeyKind::CtrlRight;
+    case VK_CONTROL:
+        return TrackedKeyKind::Ctrl;
+    case VK_LWIN:
+        return TrackedKeyKind::MetaLeft;
+    case VK_RWIN:
+        return TrackedKeyKind::MetaRight;
+    case VK_CAPITAL:
+        return TrackedKeyKind::CapsLock;
+    case VK_DELETE:
+        return TrackedKeyKind::Delete;
+    default:
+        return TrackedKeyKind::Other;
+    }
+}
+
+void updateModifier(KeyModifiers& mods, TrackedKeyKind kind, bool down) noexcept
+{
+    switch (kind) {
+    case TrackedKeyKind::ShiftLeft:
+        mods.shiftLeft = down;
+        break;
+    case TrackedKeyKind::ShiftRight:
         mods.shiftRight = down;
         break;
-    case VK_SHIFT:
+    case TrackedKeyKind::Shift:
         mods.shiftLeft = down;
         mods.shiftRight = down;
         break;
-    case VK_LMENU:
+    case TrackedKeyKind::AltLeft:
         mods.altLeft = down;
         break;
-    case VK_RMENU:
+    case TrackedKeyKind::AltRight:
         mods.altRight = down;
         break;
-    case VK_MENU:
+    case TrackedKeyKind::Alt:
         mods.altLeft = down;
         mods.altRight = down;
         break;
-    case VK_LCONTROL:
+    case TrackedKeyKind::CtrlLeft:
         mods.ctrlLeft = down;
         break;
-    case VK_RCONTROL:
+    case TrackedKeyKind::CtrlRight:
         mods.ctrlRight = down;
         break;
-    case VK_CONTROL:
+    case TrackedKeyKind::Ctrl:
         mods.ctrlLeft = down;
         mods.ctrlRight = down;
         break;
-    case VK_LWIN:
+    case TrackedKeyKind::MetaLeft:
         mods.metaLeft = down;
         break;
-    case VK_RWIN:
+    case TrackedKeyKind::MetaRight:
         mods.metaRight = down;
         break;
     default:
@@ -94,6 +134,24 @@ KeyModifiers syncModifiers(KeyModifiers mods) noexcept
     mods.metaLeft = (GetAsyncKeyState(VK_LWIN) & 0x8000) != 0;
     mods.metaRight = (GetAsyncKeyState(VK_RWIN) & 0x8000) != 0;
     return sampleLockStates(mods);
+}
+
+KeyStateSnapshot sampleKeyState() noexcept
+{
+    KeyStateSnapshot snapshot;
+    snapshot.modifiers = syncModifiers({});
+    snapshot.capsLockDown = (GetAsyncKeyState(VK_CAPITAL) & 0x8000) != 0;
+    return snapshot;
+}
+
+void emitReleases(const SystemKeyCapture::KeyCallback& callback, const std::vector<ForwardedKeyEvent>& releases)
+{
+    if (!callback) {
+        return;
+    }
+    for (const ForwardedKeyEvent& event : releases) {
+        callback(event);
+    }
 }
 
 }
@@ -276,33 +334,119 @@ bool isEscapeCaptureChord(std::uint32_t vkCode, bool down, const KeyModifiers& m
     return down && vkCode == VK_CAPITAL && modifiers.anyCtrl() && modifiers.anyAlt();
 }
 
+void SystemKeyTracker::beginTracking(const KeyStateSnapshot& initial) noexcept
+{
+    m_modifiers = initial.modifiers;
+    m_held.clear();
+    m_swallowed.clear();
+    m_tracking = true;
+    m_escaping = false;
+    m_ignoreInitialCapsRepeat = initial.capsLockDown;
+}
+
+std::vector<ForwardedKeyEvent> SystemKeyTracker::takeHeldReleases()
+{
+    std::vector<ForwardedKeyEvent> releases;
+    releases.reserve(m_held.size());
+    for (const auto& [keycode, unused] : m_held) {
+        (void)unused;
+        releases.push_back(ForwardedKeyEvent{.keycode = keycode, .metaState = 0, .down = false, .repeat = 0});
+    }
+    m_held.clear();
+    m_modifiers = {};
+    return releases;
+}
+
+std::vector<ForwardedKeyEvent> SystemKeyTracker::releaseHeld()
+{
+    std::vector<ForwardedKeyEvent> releases = takeHeldReleases();
+    m_swallowed.clear();
+    m_tracking = false;
+    m_escaping = false;
+    m_ignoreInitialCapsRepeat = false;
+    return releases;
+}
+
+HookKeyDecision SystemKeyTracker::handleKey(const HookKeyInput& input)
+{
+    m_modifiers.capsLock = input.capsLockOn;
+    m_modifiers.numLock = input.numLockOn;
+    m_modifiers.scrollLock = input.scrollLockOn;
+
+    if (m_escaping) {
+        if (input.down) {
+            m_swallowed.insert(input.keyId);
+            return {.action = HookKeyAction::Swallow};
+        }
+        return m_swallowed.erase(input.keyId) > 0 ? HookKeyDecision{.action = HookKeyAction::Swallow}
+                                                  : HookKeyDecision{.action = HookKeyAction::PassThrough};
+    }
+
+    if (input.down && input.kind == TrackedKeyKind::Delete && m_modifiers.anyCtrl() && m_modifiers.anyAlt()) {
+        return {.action = HookKeyAction::ReleaseAndPassThrough, .releases = releaseHeld()};
+    }
+
+    if (input.kind == TrackedKeyKind::CapsLock && m_ignoreInitialCapsRepeat) {
+        if (input.down) {
+            return {.action = HookKeyAction::Swallow};
+        }
+        m_ignoreInitialCapsRepeat = false;
+    }
+
+    if (input.down && input.kind == TrackedKeyKind::CapsLock && m_modifiers.anyCtrl() && m_modifiers.anyAlt()) {
+        HookKeyDecision decision;
+        decision.action = HookKeyAction::Escape;
+        decision.releases = takeHeldReleases();
+        m_swallowed.insert(input.keyId);
+        m_escaping = true;
+        return decision;
+    }
+
+    updateModifier(m_modifiers, input.kind, input.down);
+
+    if (input.down) {
+        m_swallowed.insert(input.keyId);
+        if (!input.androidKeycode) {
+            return {.action = HookKeyAction::Swallow};
+        }
+        auto [it, inserted] = m_held.emplace(*input.androidKeycode, 0);
+        if (!inserted) {
+            ++it->second;
+        }
+        return {.action = HookKeyAction::Forward,
+                .event = ForwardedKeyEvent{.keycode = *input.androidKeycode,
+                                           .metaState = m_modifiers.androidMetaState(),
+                                           .down = true,
+                                           .repeat = it->second}};
+    }
+
+    if (m_swallowed.erase(input.keyId) == 0) {
+        return {.action = HookKeyAction::PassThrough};
+    }
+    if (!input.androidKeycode) {
+        return {.action = HookKeyAction::Swallow};
+    }
+    m_held.erase(*input.androidKeycode);
+    return {.action = HookKeyAction::Forward,
+            .event = ForwardedKeyEvent{.keycode = *input.androidKeycode,
+                                       .metaState = m_modifiers.androidMetaState(),
+                                       .down = false,
+                                       .repeat = 0}};
+}
+
 struct SystemKeyCapture::Impl {
     static inline std::atomic<Impl*> s_current{nullptr};
 
     std::mutex mutex;
     std::uintptr_t target = 0;
+    std::uint64_t targetEpoch = 0;
     KeyCallback onKey;
     EscapeCallback onEscape;
-    KeyModifiers modifiers;
-    std::map<std::uint32_t, int> held;
+    std::uint64_t seenEpoch = 0;
+    SystemKeyTracker tracker;
     std::atomic<bool> active{false};
     std::atomic<DWORD> threadId{0};
     std::thread thread;
-
-    void releaseHeld(const KeyCallback& callback)
-    {
-        if (!callback || held.empty()) {
-            held.clear();
-            modifiers = {};
-            return;
-        }
-        const std::map<std::uint32_t, int> copy = std::exchange(held, {});
-        modifiers = {};
-        for (const auto& [keycode, unused] : copy) {
-            (void)unused;
-            callback(ForwardedKeyEvent{.keycode = keycode, .metaState = 0, .down = false, .repeat = 0});
-        }
-    }
 
     static LRESULT CALLBACK hookProc(int code, WPARAM wParam, LPARAM lParam)
     {
@@ -316,16 +460,22 @@ struct SystemKeyCapture::Impl {
         }
 
         std::uintptr_t targetWindow = 0;
+        std::uint64_t epoch = 0;
         KeyCallback keyCallback;
         EscapeCallback escapeCallback;
         {
             const std::scoped_lock lock(self->mutex);
             targetWindow = self->target;
+            epoch = self->targetEpoch;
             keyCallback = self->onKey;
             escapeCallback = self->onEscape;
         }
+        if (self->seenEpoch != epoch) {
+            emitReleases(keyCallback, self->tracker.releaseHeld());
+            self->seenEpoch = epoch;
+        }
         if (targetWindow == 0 || !isInFront(targetWindow)) {
-            self->releaseHeld(keyCallback);
+            emitReleases(keyCallback, self->tracker.releaseHeld());
             return CallNextHookEx(nullptr, code, wParam, lParam);
         }
 
@@ -335,44 +485,43 @@ struct SystemKeyCapture::Impl {
             return CallNextHookEx(nullptr, code, wParam, lParam);
         }
 
+        if (!self->tracker.tracking()) {
+            self->tracker.beginTracking(sampleKeyState());
+        }
+
         const std::uint32_t vk = info->vkCode;
         const bool extended = (info->flags & LLKHF_EXTENDED) != 0;
+        const HookKeyDecision decision = self->tracker.handleKey(HookKeyInput{
+            .keyId = keyIdFor(vk, extended),
+            .kind = trackedKeyKind(vk),
+            .androidKeycode = androidKeycodeForVirtualKey(vk, extended),
+            .down = down,
+            .capsLockOn = (GetKeyState(VK_CAPITAL) & 1) != 0,
+            .numLockOn = (GetKeyState(VK_NUMLOCK) & 1) != 0,
+            .scrollLockOn = (GetKeyState(VK_SCROLL) & 1) != 0,
+        });
 
-        KeyModifiers mods = syncModifiers(self->modifiers);
-        if (vk == VK_DELETE && down && mods.anyCtrl() && mods.anyAlt()) {
-            self->releaseHeld(keyCallback);
+        switch (decision.action) {
+        case HookKeyAction::PassThrough:
             return CallNextHookEx(nullptr, code, wParam, lParam);
-        }
-        if (isEscapeCaptureChord(vk, down, mods)) {
-            self->releaseHeld(keyCallback);
+        case HookKeyAction::ReleaseAndPassThrough:
+            emitReleases(keyCallback, decision.releases);
+            return CallNextHookEx(nullptr, code, wParam, lParam);
+        case HookKeyAction::Swallow:
+            return 1;
+        case HookKeyAction::Forward:
+            if (keyCallback) {
+                keyCallback(decision.event);
+            }
+            return 1;
+        case HookKeyAction::Escape:
+            emitReleases(keyCallback, decision.releases);
             if (escapeCallback) {
                 escapeCallback();
             }
             return 1;
         }
-        updateModifier(mods, vk, down);
-        self->modifiers = mods;
-
-        const std::optional<std::uint32_t> keycode = androidKeycodeForVirtualKey(vk, extended);
-        if (keycode && keyCallback) {
-            if (down) {
-                auto [it, inserted] = self->held.emplace(*keycode, 0);
-                if (!inserted) {
-                    ++it->second;
-                }
-                keyCallback(ForwardedKeyEvent{.keycode = *keycode,
-                                              .metaState = mods.androidMetaState(),
-                                              .down = true,
-                                              .repeat = it->second});
-            } else {
-                self->held.erase(*keycode);
-                keyCallback(ForwardedKeyEvent{.keycode = *keycode,
-                                              .metaState = mods.androidMetaState(),
-                                              .down = false,
-                                              .repeat = 0});
-            }
-        }
-        return 1;
+        return CallNextHookEx(nullptr, code, wParam, lParam);
     }
 
     void run(std::promise<void> ready)
@@ -396,7 +545,7 @@ struct SystemKeyCapture::Impl {
             const std::scoped_lock lock(mutex);
             keyCallback = onKey;
         }
-        releaseHeld(keyCallback);
+        emitReleases(keyCallback, tracker.releaseHeld());
         active.store(false, std::memory_order_release);
         s_current.store(nullptr, std::memory_order_release);
         threadId.store(0, std::memory_order_release);
@@ -421,7 +570,10 @@ void SystemKeyCapture::setTarget(std::uintptr_t window, KeyCallback onKey, Escap
     }
     {
         const std::scoped_lock lock(m_impl->mutex);
-        m_impl->target = window;
+        if (m_impl->target != window) {
+            m_impl->target = window;
+            ++m_impl->targetEpoch;
+        }
         m_impl->onKey = std::move(onKey);
         m_impl->onEscape = std::move(onEscape);
     }
@@ -438,6 +590,7 @@ void SystemKeyCapture::stop()
     {
         const std::scoped_lock lock(m_impl->mutex);
         m_impl->target = 0;
+        ++m_impl->targetEpoch;
     }
     if (const DWORD tid = m_impl->threadId.load(std::memory_order_acquire); tid != 0) {
         PostThreadMessageW(tid, WM_QUIT, 0, 0);

@@ -2,8 +2,11 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
+#include <set>
+#include <vector>
 
 namespace gs::platform {
 
@@ -37,6 +40,73 @@ struct KeyModifiers {
 [[nodiscard]] std::optional<std::uint32_t> androidKeycodeForVirtualKey(std::uint32_t vkCode,
                                                                        bool extended = false) noexcept;
 [[nodiscard]] bool isEscapeCaptureChord(std::uint32_t vkCode, bool down, const KeyModifiers& modifiers) noexcept;
+
+enum class TrackedKeyKind : std::uint8_t {
+    Other,
+    ShiftLeft,
+    ShiftRight,
+    Shift,
+    AltLeft,
+    AltRight,
+    Alt,
+    CtrlLeft,
+    CtrlRight,
+    Ctrl,
+    MetaLeft,
+    MetaRight,
+    CapsLock,
+    Delete,
+};
+
+enum class HookKeyAction : std::uint8_t {
+    PassThrough,
+    Swallow,
+    Forward,
+    Escape,
+    ReleaseAndPassThrough,
+};
+
+struct KeyStateSnapshot {
+    KeyModifiers modifiers{};
+    bool capsLockDown = false;
+};
+
+struct HookKeyInput {
+    std::uint32_t keyId = 0;
+    TrackedKeyKind kind = TrackedKeyKind::Other;
+    std::optional<std::uint32_t> androidKeycode;
+    bool down = false;
+    bool capsLockOn = false;
+    bool numLockOn = false;
+    bool scrollLockOn = false;
+};
+
+struct HookKeyDecision {
+    HookKeyAction action = HookKeyAction::PassThrough;
+    ForwardedKeyEvent event{};
+    std::vector<ForwardedKeyEvent> releases;
+};
+
+class SystemKeyTracker final
+{
+public:
+    void beginTracking(const KeyStateSnapshot& initial) noexcept;
+    [[nodiscard]] bool tracking() const noexcept { return m_tracking; }
+    [[nodiscard]] bool escaping() const noexcept { return m_escaping; }
+    [[nodiscard]] const KeyModifiers& modifiers() const noexcept { return m_modifiers; }
+    [[nodiscard]] HookKeyDecision handleKey(const HookKeyInput& input);
+    [[nodiscard]] std::vector<ForwardedKeyEvent> releaseHeld();
+
+private:
+    [[nodiscard]] std::vector<ForwardedKeyEvent> takeHeldReleases();
+
+    KeyModifiers m_modifiers{};
+    std::map<std::uint32_t, int> m_held;
+    std::set<std::uint32_t> m_swallowed;
+    bool m_tracking = false;
+    bool m_escaping = false;
+    bool m_ignoreInitialCapsRepeat = false;
+};
 
 class SystemKeyCapture final
 {
