@@ -533,7 +533,7 @@ TEST_CASE("R10: the picture priority goes out at the start of a session and agai
     CHECK(rig.stop());
 }
 
-TEST_CASE("ADR-0108: a phone shown without a picture gets a virtual mouse that follows the computer's mouse")
+TEST_CASE("a phone shown without a picture does not create a UHID virtual mouse")
 {
     const Application application;
     session::test::FakeServerOptions options;
@@ -543,18 +543,12 @@ TEST_CASE("ADR-0108: a phone shown without a picture gets a virtual mouse that f
     rig.controller().start(session::TransportChoice::AdbTunnel, wantedSettings());
 
     REQUIRE(settle([&rig] { return rig.streaming(); }, 20s));
-    REQUIRE(rig.device().waitForReceived<protocol::UhidCreate>(1, 20s));
-    const std::vector<protocol::UhidCreate> created = rig.device().received<protocol::UhidCreate>();
-    CHECK(created.front().id == gs::app::kUhidMouseId);
-
+    rig.controller().pressKey(4);
+    REQUIRE(rig.device().waitForReceived<protocol::Key>(2, 10s));
     rig.controller().moveMouse(5, -3);
     rig.controller().setMouseButtons(0x01);
-    rig.controller().setMouseButtons(0x01);
-    REQUIRE(rig.device().waitForReceived<protocol::UhidInput>(2, 20s));
-    const std::vector<protocol::UhidInput> reports = rig.device().received<protocol::UhidInput>();
-    REQUIRE(reports.size() == 2);
-    CHECK(reports[0].report == std::vector<std::uint8_t>{0x00, 0x05, 0x00, 0xFD, 0xFF, 0x00, 0x00});
-    CHECK(reports[1].report == std::vector<std::uint8_t>{0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+    CHECK(rig.device().received<protocol::UhidCreate>().empty());
+    CHECK(rig.device().received<protocol::UhidInput>().empty());
 
     CHECK(rig.stop());
 }

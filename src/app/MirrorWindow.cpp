@@ -517,7 +517,6 @@ void MirrorWindow::setNoPicture(QSize canvas, int turn)
     m_canvas = canvas;
     m_turn = turn;
     m_video->setPlaceholderSize(canvas);
-    m_pointer->setRelativeMouse(true, QSizeF(canvas), turn);
     applyScreenAsleep();
     if (m_overlay != nullptr) {
         m_overlay->setProperty("noPicture", true);

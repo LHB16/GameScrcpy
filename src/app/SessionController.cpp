@@ -354,7 +354,6 @@ public:
                 controller->applyStatus();
                 controller->applyTelemetry();
                 controller->applyLaunch();
-                controller->applyMouse();
                 controller->applyShowTouches();
             } else {
                 controller->m_mouseReady = false;
@@ -1835,22 +1834,6 @@ void SessionController::pressKey(std::uint32_t keycode)
     m_session->send(key);
     key.action = protocol::KeyAction::Up;
     m_session->send(key);
-}
-
-void SessionController::applyMouse()
-{
-    if (!m_session || m_mouseReady || m_pictureSource != settings::PictureSource::None || showsAppDisplay() ||
-        (m_capabilities & protocol::Welcome::kUhid) == 0 || watchOnly()) {
-        return;
-    }
-    m_mouseButtons = 0;
-    m_mouseMerge.reset();
-    m_mouseFracX = 0.0;
-    m_mouseFracY = 0.0;
-    m_mouseSentAt = {};
-    m_session->send(uhidMouseCreate());
-    m_mouseReady = true;
-    qInfo("%s shows no picture: a virtual mouse on the phone follows this computer's mouse", qUtf8Printable(m_serial));
 }
 
 void SessionController::setMouseScale(int percent)

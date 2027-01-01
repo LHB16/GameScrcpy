@@ -157,9 +157,9 @@ settings::Companion companionSettingsOf(const AppSettings& settings, const QStri
     return settings.effective(deviceId.toStdString()).companion;
 }
 
-protocol::CursorState phoneCursorFor(bool aoaOnly, bool cursorOn, const protocol::CursorState& cursor)
+protocol::CursorState phoneCursorFor(bool cursorOn, const protocol::CursorState& cursor)
 {
-    return aoaOnly || !cursorOn ? protocol::CursorState{} : cursor;
+    return cursorOn ? cursor : protocol::CursorState{};
 }
 
 protocol::OrientationMode orientationMode(int orientation)
@@ -4824,57 +4824,9 @@ void DeviceManager::openMirror(Row& row)
     });
     if (row.aoaOnly && row.aoa != nullptr && noPictureOf(row)) {
         row.mirror->setNoPicture(row.aoa->canvas(), controlTurnOf(row));
-        connect(row.mirror, &MirrorWindow::mouseMoved, this, [this, serial](int dx, int dy) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].aoa != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].aoa->moveMouse(dx, dy);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseButtonsChanged, this, [this, serial](int buttons) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].aoa != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].aoa->setMouseButtons(buttons);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseRecenter, this, [this, serial](int x, int y) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].aoa != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].aoa->recenterMouse(x, y);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseParked, this, [this, serial] {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].aoa != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].aoa->parkMouse();
-            }
-        });
     }
     if (row.touchBox != nullptr) {
         row.mirror->setNoPicture(row.touchBox->canvas(), controlTurnOf(row));
-        connect(row.mirror, &MirrorWindow::mouseMoved, this, [this, serial](int dx, int dy) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].touchBox != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].touchBox->moveMouse(dx, dy);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseButtonsChanged, this, [this, serial](int buttons) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].touchBox != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].touchBox->setMouseButtons(buttons);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseRecenter, this, [this, serial](int x, int y) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].touchBox != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].touchBox->recenterMouse(x, y);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseParked, this, [this, serial] {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].touchBox != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].touchBox->parkMouse();
-            }
-        });
     }
     restoreProfile(row);
     row.mirror->setForegroundApp(row.foregroundApp);
@@ -4897,33 +4849,6 @@ void DeviceManager::openMirror(Row& row)
     }
     if (row.picture == settings::PictureSource::None && (row.controller != nullptr || row.demo != nullptr)) {
         showNoPicture(row);
-    }
-    if (row.picture == settings::PictureSource::None && row.controller != nullptr) {
-        row.controller->setMouseScale(display.noPictureMouseScale);
-        connect(row.mirror, &MirrorWindow::mouseMoved, this, [this, serial](int dx, int dy) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].controller->moveMouse(dx, dy);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseButtonsChanged, this, [this, serial](int buttons) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].controller->setMouseButtons(buttons);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseRecenter, this, [this, serial](int x, int y) {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].controller->recenterMouse(x, y);
-            }
-        });
-        connect(row.mirror, &MirrorWindow::mouseParked, this, [this, serial] {
-            const int at = indexOf(serial);
-            if (at >= 0 && m_rows[static_cast<std::size_t>(at)].controller != nullptr) {
-                m_rows[static_cast<std::size_t>(at)].controller->parkMouse();
-            }
-        });
     }
     if (!row.pictureNotice.isEmpty()) {
         row.mirror->showToast(std::exchange(row.pictureNotice, {}), QStringLiteral("info"));
@@ -10565,7 +10490,12 @@ void DeviceManager::resetInputAfterRestart(const QString& serial)
 void DeviceManager::syncCompanion(Row& row)
 {
     if (row.controller == nullptr && (noPictureOf(row) || row.aoaOnly)) {
+        const settings::Companion companion = companionSettingsOf(m_settings, row.deviceId);
+        row.companionCursor = companion.cursor;
         syncCompanionLan(row);
+        if (row.companion != nullptr && row.mirror != nullptr) {
+            row.companion->setCursor(phoneCursorFor(row.companionCursor, row.mirror->phoneCursor()));
+        }
         pushCompanionSettings(row);
         return;
     }
@@ -10591,7 +10521,7 @@ void DeviceManager::syncCompanion(Row& row)
     }
     if (row.companion != nullptr) {
         row.companion->setIme(companion.ime);
-        row.companion->setCursor(phoneCursorFor(row.aoaOnly, companion.cursor, row.mirror->phoneCursor()));
+        row.companion->setCursor(phoneCursorFor(companion.cursor, row.mirror->phoneCursor()));
         pushPhoneHints(row);
         pushCompanionSettings(row);
         return;
@@ -10627,7 +10557,7 @@ void DeviceManager::startCompanionLink(Row& row, quint64 ticket, std::unique_ptr
     row.companion = std::move(link);
     row.companionCursor = companionSettingsOf(m_settings, row.deviceId).cursor;
     if (row.mirror != nullptr) {
-        row.companion->setCursor(phoneCursorFor(noPictureOf(row), row.companionCursor, row.mirror->phoneCursor()));
+        row.companion->setCursor(phoneCursorFor(row.companionCursor, row.mirror->phoneCursor()));
     }
     pushPhoneHints(row);
     pushCompanionSettings(row);
@@ -11188,7 +11118,7 @@ void DeviceManager::companionNotice(const QString& serial, quint64 ticket, const
 void DeviceManager::phoneCursorChanged(Row& row, const protocol::CursorState& cursor)
 {
     if (row.companion != nullptr) {
-        row.companion->setCursor(phoneCursorFor(noPictureOf(row), row.companionCursor, cursor));
+        row.companion->setCursor(phoneCursorFor(row.companionCursor, cursor));
         return;
     }
     if (row.demo == nullptr || !row.companionChosen || !row.companionCursor) {

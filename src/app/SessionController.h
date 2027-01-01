@@ -210,7 +210,6 @@ private:
     void applyWake();
     void applyOrientation();
     void applyLaunch();
-    void applyMouse();
     void applyShowTouches();
     void sendScreen();
     void sendOrientation();
