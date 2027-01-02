@@ -18624,6 +18624,18 @@
         <translation>打开日志文件夹</translation>
     </message>
     <message>
+        <source>Opacity</source>
+        <translation>不透明度</translation>
+    </message>
+    <message>
+        <source>%1%</source>
+        <translation>%1%</translation>
+    </message>
+    <message>
+        <source>Reset opacity</source>
+        <translation>重置不透明度</translation>
+    </message>
+    <message>
         <source>Stream FPS</source>
         <translation>串流帧率</translation>
     </message>
@@ -18927,6 +18939,14 @@
     <message>
         <source>Charging</source>
         <translation>充电中</translation>
+    </message>
+    <message>
+        <source>Bypass</source>
+        <translation>旁路维持</translation>
+    </message>
+    <message>
+        <source>Draining</source>
+        <translation>掉电中</translation>
     </message>
     <message>
         <source>%1 mA</source>
@@ -27326,6 +27346,14 @@
 </context>
 <context>
     <name>Settings</name>
+    <message>
+        <source>Device stats panel opacity</source>
+        <translation>设备统计面板不透明度</translation>
+    </message>
+    <message>
+        <source>device stats opacity transparency alpha background overlay</source>
+        <translation>设备统计 不透明度 透明度 背景 浮层</translation>
+    </message>
     <message>
         <source>Toolbar</source>
         <translation>工具栏</translation>

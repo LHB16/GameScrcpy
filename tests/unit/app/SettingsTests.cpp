@@ -1405,6 +1405,7 @@ TEST_CASE("saved window sizes and phone status customization survive save and lo
     settings.display.statsDrawerPinned = true;
     settings.display.statsDrawerX = 400;
     settings.display.statsDrawerY = 200;
+    settings.display.statsDrawerOpacity = 35;
     settings.display.noPictureMouseScale = 75;
     const Loaded<Settings> loaded = load<Settings>(save(settings));
     CHECK(loaded.usable);
@@ -1415,6 +1416,7 @@ TEST_CASE("saved window sizes and phone status customization survive save and lo
     DeviceSettings device;
     device.windowSizes["com.miHoYo.GenshinImpact.vn"] = SavedWindowSize{1920, 1080, false, false};
     device.windowSizes["desktop"] = SavedWindowSize{1600, 900, true, false};
+    device.batteryCurrentPolarity = BatteryCurrentPolarity::Inverted;
     devices.byId["aid:abc"] = device;
     const Loaded<Devices> loadedDevices = load<Devices>(save(devices));
     CHECK(loadedDevices.usable);

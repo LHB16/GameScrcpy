@@ -2119,6 +2119,35 @@ PhoneTelemetry* DeviceManager::ensureTelemetry(Row& row)
         const QString logDir = QString::fromStdWString((dataDirectory() / "telemetry-logs").wstring());
         auto* telemetry = new PhoneTelemetry(row.serial, row.name(), logDir, this);
         QQmlEngine::setObjectOwnership(telemetry, QQmlEngine::CppOwnership);
+        if (row.demo == nullptr) {
+            if (!row.deviceId.isEmpty()) {
+                const auto stored = m_settings.device(row.deviceId.toStdString()).batteryCurrentPolarity;
+                if (stored == settings::BatteryCurrentPolarity::Standard) {
+                    telemetry->setDischargeSign(-1);
+                } else if (stored == settings::BatteryCurrentPolarity::Inverted) {
+                    telemetry->setDischargeSign(1);
+                }
+            }
+            const QString serial = row.serial;
+            connect(telemetry, &PhoneTelemetry::dischargeSignDetected, this, [this, serial](int sign) {
+                const int idx = indexOf(serial);
+                if (idx < 0 || (sign != -1 && sign != 1)) {
+                    return;
+                }
+                const Row& current = m_rows[static_cast<std::size_t>(idx)];
+                if (current.demo != nullptr || current.deviceId.isEmpty()) {
+                    return;
+                }
+                settings::DeviceSettings device = m_settings.device(current.deviceId.toStdString());
+                const auto next = sign > 0 ? settings::BatteryCurrentPolarity::Inverted
+                                           : settings::BatteryCurrentPolarity::Standard;
+                if (device.batteryCurrentPolarity == next) {
+                    return;
+                }
+                device.batteryCurrentPolarity = next;
+                m_settings.setDevice(current.deviceId.toStdString(), device);
+            });
+        }
         row.telemetryModel = telemetry;
         if (streaming(row)) {
             pushTelemetrySample(row, nullptr);
@@ -11251,7 +11280,7 @@ void DeviceManager::pushTelemetrySample(Row& row, const Measures* measures)
     if (phoneStatusOn(row) && row.mirror != nullptr) {
         const QString fields =
             QString::fromStdString(m_settings.effective(row.deviceId.toStdString()).display.phoneStatusFields);
-        if (PhoneStatus::needsTelemetry(fields)) {
+        if (PhoneStatus::needsTelemetry(fields) || PhoneStatus::hasToken(fields, QStringLiteral("charging"))) {
             syncPhoneStatus(row);
         }
     }

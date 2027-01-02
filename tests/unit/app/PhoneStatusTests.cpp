@@ -165,5 +165,9 @@ TEST_CASE("phone status: custom field lists filter and append telemetry items")
     telemetry.insert(QStringLiteral("latencyValue"), QStringLiteral("—"));
     CHECK(status.textFor(QStringLiteral("battery,temp,fps,ram,latency"), telemetry) ==
           QStringLiteral("82% · 36.5 °C · 60 fps · RAM 55%"));
+    telemetry.insert(QStringLiteral("chargingStateText"), QStringLiteral("Draining"));
+    CHECK(status.textFor(QStringLiteral("battery,charging"), telemetry) == QStringLiteral("82% · Draining"));
+    telemetry.insert(QStringLiteral("chargingStateText"), QStringLiteral("Bypass"));
+    CHECK(status.textFor(QStringLiteral("battery,charging"), telemetry) == QStringLiteral("82% · Bypass"));
     CHECK(status.textFor(QString(), telemetry).isEmpty());
 }

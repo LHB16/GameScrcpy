@@ -3,6 +3,7 @@
 #include <doctest/doctest.h>
 
 #include <QFile>
+#include <QList>
 #include <QStringList>
 #include <QTemporaryDir>
 
@@ -68,7 +69,10 @@ TEST_CASE("PhoneTelemetry retains the last 60 seconds (120 samples) per series")
     CHECK_EQ(model.netSeries().size(), static_cast<qsizetype>(PhoneTelemetry::kMaxSamples));
     CHECK_EQ(model.current().value(QStringLiteral("ramValue")).toString(), QStringLiteral("50"));
     CHECK_EQ(model.current().value(QStringLiteral("cpuFreqValue")).toString(), QStringLiteral("2.80"));
-    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("4.8 W")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-1200.0 mA")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-4.8 W")));
+    CHECK_EQ(model.dischargeSign(), -1);
+    CHECK_EQ(model.currentPolarity(), QStringLiteral("standard"));
 }
 
 TEST_CASE("PhoneTelemetry pause keeps samples and clearHistory resets them")
@@ -115,12 +119,20 @@ TEST_CASE("PhoneTelemetry formats units and alert tones")
     CHECK_EQ(PhoneTelemetry::formatBytesPerSec(512.0), QStringLiteral("512 B/s"));
     CHECK_EQ(PhoneTelemetry::formatBytesPerSec(4096.0), QStringLiteral("4 KB/s"));
     CHECK_EQ(PhoneTelemetry::formatBytesPerSec(2.0 * 1024.0 * 1024.0), QStringLiteral("2.0 MB/s"));
-    CHECK_EQ(PhoneTelemetry::formatPowerWatts(-2'500'000, 4000), QStringLiteral("10.0 W"));
+    CHECK_EQ(PhoneTelemetry::formatPowerWatts(-2'500'000, 4000), QStringLiteral("-10.0 W"));
+    CHECK_EQ(PhoneTelemetry::formatPowerWatts(2'500'000, 4000), QStringLiteral("+10.0 W"));
+    CHECK_EQ(PhoneTelemetry::formatPowerWatts(-10, 4000), QStringLiteral("0.0 W"));
     CHECK_EQ(PhoneTelemetry::formatCurrentMa(0), QStringLiteral("0.0"));
-    CHECK_EQ(PhoneTelemetry::formatCurrentMa(-1'234'500), QStringLiteral("1234.5"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(-10), QStringLiteral("0.0"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(10), QStringLiteral("0.0"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(-1'234'500), QStringLiteral("-1234.5"));
+    CHECK_EQ(PhoneTelemetry::formatCurrentMa(1'234'500), QStringLiteral("+1234.5"));
     CHECK_EQ(PhoneTelemetry::formatCurrentMa(DeviceTelemetry::kUnknownCurrent), QStringLiteral("—"));
     CHECK_EQ(PhoneTelemetry::batteryTone(10, false), QStringLiteral("danger"));
     CHECK_EQ(PhoneTelemetry::batteryTone(10, true), QStringLiteral("normal"));
+    CHECK_EQ(PhoneTelemetry::batteryTone(10, true, 1'000'000), QStringLiteral("normal"));
+    CHECK_EQ(PhoneTelemetry::batteryTone(80, true, 40'000), QStringLiteral("normal"));
+    CHECK_EQ(PhoneTelemetry::batteryTone(80, true, -300'000), QStringLiteral("warning"));
     CHECK_EQ(PhoneTelemetry::batteryTone(20, false), QStringLiteral("warning"));
     CHECK_EQ(PhoneTelemetry::tempTone(410, std::nullopt, std::nullopt, std::nullopt), QStringLiteral("warning"));
     CHECK_EQ(PhoneTelemetry::tempTone(std::nullopt, 880, std::nullopt, std::nullopt), QStringLiteral("danger"));
@@ -142,7 +154,8 @@ TEST_CASE("PhoneTelemetry records decimal battery current and streams CSV logs c
     input.device->batteryCurrentMicroA = -1'234'567;
     input.device->batteryVoltageMv = 4000;
     model.record(input);
-    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("1234.6 mA")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-1234.6 mA")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-4.9 W")));
     CHECK_EQ(model.loggedSamples(), 1);
 
     model.setPaused(true);
@@ -166,4 +179,90 @@ TEST_CASE("PhoneTelemetry records decimal battery current and streams CSV logs c
     CHECK(lines.at(0).startsWith(QStringLiteral("timestamp_iso,elapsed_s,online,")));
     CHECK(lines.at(1).contains(QStringLiteral("\"com.example,game\"")));
     CHECK(lines.at(1).contains(QStringLiteral(",-1234.567,4000,-4.938,")));
+}
+
+TEST_CASE("PhoneTelemetry auto-detects inverted current polarity and classifies charging states")
+{
+    QTemporaryDir temp;
+    REQUIRE(temp.isValid());
+
+    PhoneTelemetry model(QStringLiteral("INV"), QStringLiteral("Inverted Phone"), temp.path());
+    QList<int> detected;
+    QObject::connect(&model, &PhoneTelemetry::dischargeSignDetected, &model,
+                     [&detected](int sign) { detected.append(sign); });
+
+    TelemetryInput input = sampleInput(0);
+    input.device->charging = false;
+    input.device->batteryCurrentMicroA = 40'000;
+    model.record(input);
+    CHECK_EQ(model.dischargeSign(), 0);
+    CHECK(detected.isEmpty());
+
+    input.device->batteryCurrentMicroA = 1'200'000;
+    model.record(input);
+    CHECK_EQ(model.dischargeSign(), 0);
+    CHECK(detected.isEmpty());
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("+1200.0 mA")));
+
+    REQUIRE(model.startLogging());
+    input.device->batteryCurrentMicroA = 1'250'000;
+    model.record(input);
+    CHECK_EQ(model.dischargeSign(), 1);
+    CHECK_EQ(model.currentPolarity(), QStringLiteral("inverted"));
+    REQUIRE_EQ(detected.size(), 1);
+    CHECK_EQ(detected.at(0), 1);
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-1250.0 mA")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-5.0 W")));
+    CHECK_EQ(model.current().value(QStringLiteral("chargingState")).toString(), QStringLiteral("discharging"));
+
+    input.device->charging = true;
+    input.device->batteryCurrentMicroA = -2'000'000;
+    input.device->batteryVoltageMv = 4200;
+    model.record(input);
+    CHECK_EQ(model.current().value(QStringLiteral("chargingState")).toString(), QStringLiteral("charging"));
+    CHECK_EQ(model.current().value(QStringLiteral("chargingStateText")).toString(), QStringLiteral("Charging"));
+    CHECK_EQ(model.current().value(QStringLiteral("batteryTone")).toString(), QStringLiteral("normal"));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("+2000.0 mA")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("+8.4 W")));
+
+    input.device->batteryCurrentMicroA = -41'000;
+    input.device->batteryVoltageMv = 4200;
+    model.record(input);
+    CHECK_EQ(model.current().value(QStringLiteral("chargingState")).toString(), QStringLiteral("bypass"));
+    CHECK_EQ(model.current().value(QStringLiteral("chargingStateText")).toString(), QStringLiteral("Bypass"));
+    CHECK_EQ(model.current().value(QStringLiteral("batteryTone")).toString(), QStringLiteral("normal"));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("+41.0 mA")));
+
+    input.device->batteryPercent = DeviceTelemetry::kUnknownBattery;
+    input.device->batteryCurrentMicroA = 500'000;
+    input.device->batteryVoltageMv = 4000;
+    model.record(input);
+    CHECK_EQ(model.current().value(QStringLiteral("chargingState")).toString(), QStringLiteral("draining"));
+    CHECK_EQ(model.current().value(QStringLiteral("chargingStateText")).toString(), QStringLiteral("Draining"));
+    CHECK_EQ(model.current().value(QStringLiteral("batteryTone")).toString(), QStringLiteral("warning"));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-500.0 mA")));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-2.0 W")));
+
+    model.stopLogging();
+    QFile file(model.logFilePath());
+    REQUIRE(file.open(QIODevice::ReadOnly | QIODevice::Text));
+    const QStringList lines = QString::fromUtf8(file.readAll()).split(u'\n', Qt::SkipEmptyParts);
+    REQUIRE_EQ(lines.size(), 5);
+    CHECK(lines.at(1).contains(QStringLiteral(",-1250.000,4000,-5.000,")));
+    CHECK(lines.at(2).contains(QStringLiteral(",2000.000,4200,8.400,")));
+    CHECK(lines.at(4).contains(QStringLiteral(",-500.000,4000,-2.000,")));
+}
+
+TEST_CASE("PhoneTelemetry applies persisted polarity immediately")
+{
+    PhoneTelemetry model(QStringLiteral("SAVED"), QStringLiteral("Saved Phone"));
+    model.setDischargeSign(1);
+    TelemetryInput input = sampleInput(0);
+    input.device->charging = true;
+    input.device->batteryCurrentMicroA = 600'000;
+    input.device->batteryVoltageMv = 4000;
+    model.record(input);
+    CHECK_EQ(model.current().value(QStringLiteral("chargingState")).toString(), QStringLiteral("draining"));
+    CHECK_EQ(model.current().value(QStringLiteral("batteryTone")).toString(), QStringLiteral("warning"));
+    CHECK(model.current().value(QStringLiteral("batteryDetail")).toString().contains(QStringLiteral("-600.0 mA")));
 }

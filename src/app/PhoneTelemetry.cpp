@@ -129,12 +129,98 @@ QString PhoneTelemetry::formatTempDeciC(int deciC)
     return QStringLiteral("%1 °C").arg(deciC / 10.0, 0, 'f', 1);
 }
 
+std::int64_t PhoneTelemetry::normalizeCurrentMicroA(std::int64_t rawMicroA, int dischargeSign) noexcept
+{
+    if (rawMicroA == protocol::DeviceTelemetry::kUnknownCurrent) {
+        return rawMicroA;
+    }
+    return dischargeSign > 0 ? -rawMicroA : rawMicroA;
+}
+
+PhoneTelemetry::ChargeState PhoneTelemetry::chargeState(bool charging, std::int64_t normalizedMicroA) noexcept
+{
+    if (!charging) {
+        return ChargeState::Discharging;
+    }
+    if (normalizedMicroA == protocol::DeviceTelemetry::kUnknownCurrent) {
+        return ChargeState::Charging;
+    }
+    if (normalizedMicroA > kBypassThresholdMicroA) {
+        return ChargeState::Charging;
+    }
+    if (normalizedMicroA < -kBypassThresholdMicroA) {
+        return ChargeState::Draining;
+    }
+    return ChargeState::Bypass;
+}
+
+QString PhoneTelemetry::currentPolarity() const noexcept
+{
+    if (m_dischargeSign < 0) {
+        return QStringLiteral("standard");
+    }
+    if (m_dischargeSign > 0) {
+        return QStringLiteral("inverted");
+    }
+    return QStringLiteral("unknown");
+}
+
+void PhoneTelemetry::setDischargeSign(int sign)
+{
+    const int normalized = sign < 0 ? -1 : (sign > 0 ? 1 : 0);
+    m_pendingDischargeSign = 0;
+    m_pendingDischargeCount = 0;
+    if (m_dischargeSign == normalized) {
+        return;
+    }
+    m_dischargeSign = normalized;
+    emit polarityChanged();
+}
+
+void PhoneTelemetry::observeDischargePolarity(bool charging, std::int64_t rawMicroA)
+{
+    if (m_dischargeSign != 0) {
+        return;
+    }
+    if (charging || rawMicroA == protocol::DeviceTelemetry::kUnknownCurrent) {
+        m_pendingDischargeSign = 0;
+        m_pendingDischargeCount = 0;
+        return;
+    }
+    const std::int64_t magnitude = rawMicroA < 0 ? -rawMicroA : rawMicroA;
+    if (magnitude <= kPolarityThresholdMicroA) {
+        m_pendingDischargeSign = 0;
+        m_pendingDischargeCount = 0;
+        return;
+    }
+    const int sign = rawMicroA < 0 ? -1 : 1;
+    if (sign == m_pendingDischargeSign) {
+        ++m_pendingDischargeCount;
+    } else {
+        m_pendingDischargeSign = sign;
+        m_pendingDischargeCount = 1;
+    }
+    if (m_pendingDischargeCount >= kPolarityConfirmSamples) {
+        m_dischargeSign = sign;
+        m_pendingDischargeSign = 0;
+        m_pendingDischargeCount = 0;
+        emit polarityChanged();
+        emit dischargeSignDetected(m_dischargeSign);
+    }
+}
+
 QString PhoneTelemetry::formatCurrentMa(std::int64_t currentMicroA)
 {
     if (currentMicroA == protocol::DeviceTelemetry::kUnknownCurrent) {
         return kDash;
     }
-    const double ma = std::abs(static_cast<double>(currentMicroA)) / 1000.0;
+    const double ma = static_cast<double>(currentMicroA) / 1000.0;
+    if (std::abs(ma) < 0.05) {
+        return QStringLiteral("0.0");
+    }
+    if (ma > 0.0) {
+        return QStringLiteral("+%1").arg(ma, 0, 'f', 1);
+    }
     return QString::number(ma, 'f', 1);
 }
 
@@ -144,13 +230,22 @@ QString PhoneTelemetry::formatPowerWatts(std::int64_t currentMicroA, std::uint32
         voltageMv == protocol::DeviceTelemetry::kUnknownVoltage) {
         return kDash;
     }
-    const double watts = std::abs(static_cast<double>(currentMicroA)) * static_cast<double>(voltageMv) / 1.0e9;
+    const double watts = static_cast<double>(currentMicroA) * static_cast<double>(voltageMv) / 1.0e9;
+    if (std::abs(watts) < 0.05) {
+        return QStringLiteral("0.0 W");
+    }
+    if (watts > 0.0) {
+        return QStringLiteral("+%1 W").arg(watts, 0, 'f', 1);
+    }
     return QStringLiteral("%1 W").arg(watts, 0, 'f', 1);
 }
 
-QString PhoneTelemetry::batteryTone(int percent, bool charging) noexcept
+QString PhoneTelemetry::batteryTone(int percent, bool charging, std::int64_t normalizedMicroA) noexcept
 {
-    if (charging || percent < 0) {
+    if (charging) {
+        return toneName(chargeState(true, normalizedMicroA) == ChargeState::Draining ? "warning" : "normal");
+    }
+    if (percent < 0) {
         return toneName("normal");
     }
     if (percent < 15) {
@@ -299,26 +394,51 @@ void PhoneTelemetry::record(const TelemetryInput& input)
             snap.insert(QStringLiteral("ramTone"), toneName("normal"));
         }
 
+        observeDischargePolarity(dev.charging, dev.batteryCurrentMicroA);
+        const std::int64_t normalizedCurrent = normalizeCurrentMicroA(dev.batteryCurrentMicroA, m_dischargeSign);
+        const ChargeState state = chargeState(dev.charging, normalizedCurrent);
+        QString stateKey = QStringLiteral("discharging");
+        QString stateText;
+        switch (state) {
+        case ChargeState::Charging:
+            stateKey = QStringLiteral("charging");
+            stateText = tr("Charging");
+            break;
+        case ChargeState::Bypass:
+            stateKey = QStringLiteral("bypass");
+            stateText = tr("Bypass");
+            break;
+        case ChargeState::Draining:
+            stateKey = QStringLiteral("draining");
+            stateText = tr("Draining");
+            break;
+        case ChargeState::Discharging:
+            break;
+        }
+        snap.insert(QStringLiteral("chargingState"), stateKey);
+        snap.insert(QStringLiteral("chargingStateText"), stateText);
+        snap.insert(QStringLiteral("batteryPolarity"), currentPolarity());
+
         if (dev.batteryPercent != DeviceTelemetry::kUnknownBattery) {
             const int pct = std::min<int>(dev.batteryPercent, DeviceTelemetry::kMaxBattery);
             snap.insert(QStringLiteral("batteryValue"), QString::number(pct));
-            snap.insert(QStringLiteral("batteryTone"), batteryTone(pct, dev.charging));
+            snap.insert(QStringLiteral("batteryTone"), batteryTone(pct, dev.charging, normalizedCurrent));
             pushSample(m_battery, pct);
         } else {
             snap.insert(QStringLiteral("batteryValue"), kDash);
-            snap.insert(QStringLiteral("batteryTone"), toneName("normal"));
+            snap.insert(QStringLiteral("batteryTone"), batteryTone(-1, dev.charging, normalizedCurrent));
         }
         QStringList powerParts;
-        if (dev.charging) {
-            powerParts.append(tr("Charging"));
+        if (!stateText.isEmpty()) {
+            powerParts.append(stateText);
         }
-        if (dev.batteryCurrentMicroA != DeviceTelemetry::kUnknownCurrent) {
-            powerParts.append(tr("%1 mA").arg(formatCurrentMa(dev.batteryCurrentMicroA)));
+        if (normalizedCurrent != DeviceTelemetry::kUnknownCurrent) {
+            powerParts.append(tr("%1 mA").arg(formatCurrentMa(normalizedCurrent)));
         }
         if (dev.batteryVoltageMv != DeviceTelemetry::kUnknownVoltage) {
             powerParts.append(tr("%1 mV").arg(dev.batteryVoltageMv));
         }
-        const QString watts = formatPowerWatts(dev.batteryCurrentMicroA, dev.batteryVoltageMv);
+        const QString watts = formatPowerWatts(normalizedCurrent, dev.batteryVoltageMv);
         if (watts != kDash) {
             powerParts.append(watts);
         }
@@ -603,17 +723,19 @@ void PhoneTelemetry::writeLogRow(const TelemetryInput& input)
             batteryPct = QString::number(std::min<int>(dev.batteryPercent, DeviceTelemetry::kMaxBattery));
         }
         charging = dev.charging ? QStringLiteral("1") : QStringLiteral("0");
-        if (dev.batteryCurrentMicroA != DeviceTelemetry::kUnknownCurrent) {
-            currentMa = QString::number(static_cast<double>(dev.batteryCurrentMicroA) / 1000.0, 'f', 3);
+        const std::int64_t normalizedCurrent = normalizeCurrentMicroA(dev.batteryCurrentMicroA, m_dischargeSign);
+        if (normalizedCurrent != DeviceTelemetry::kUnknownCurrent) {
+            const double ma = static_cast<double>(normalizedCurrent) / 1000.0;
+            currentMa = QString::number(std::abs(ma) < 0.0005 ? 0.0 : ma, 'f', 3);
         }
         if (dev.batteryVoltageMv != DeviceTelemetry::kUnknownVoltage) {
             voltageMv = QString::number(dev.batteryVoltageMv);
         }
-        if (dev.batteryCurrentMicroA != DeviceTelemetry::kUnknownCurrent &&
+        if (normalizedCurrent != DeviceTelemetry::kUnknownCurrent &&
             dev.batteryVoltageMv != DeviceTelemetry::kUnknownVoltage) {
-            const double watts = static_cast<double>(dev.batteryCurrentMicroA) *
+            const double watts = static_cast<double>(normalizedCurrent) *
                                  static_cast<double>(dev.batteryVoltageMv) / 1.0e9;
-            powerW = QString::number(watts, 'f', 3);
+            powerW = QString::number(std::abs(watts) < 0.0005 ? 0.0 : watts, 'f', 3);
         }
         batTemp = optTemp(knownTemp(dev.batteryTempDeciC));
         cpuTemp = optTemp(knownTemp(dev.cpuTempDeciC));

@@ -27,6 +27,13 @@ Item {
                                                    ?? "fps,bitrate,latency,cpu,cpuFreq,ram,battery,temp,refresh,net")
     readonly property bool barPinned: AppSettings.values["display.phoneStatusPinned"] === true
     readonly property bool drawerPinned: AppSettings.values["display.statsDrawerPinned"] === true
+    readonly property int savedDrawerOpacity: Math.max(0, Math.min(100,
+                                                                   Number(AppSettings.values["display.statsDrawerOpacity"] ?? 60)))
+    readonly property int drawerOpacity: root.draftOpacity >= 0 ? root.draftOpacity : root.savedDrawerOpacity
+    readonly property real drawerAlpha: root.drawerOpacity / 100
+    readonly property real drawerSurfaceScale: Math.min(1, root.drawerAlpha / Theme.glass.onPicture.a)
+
+    property int draftOpacity: -1
 
     readonly property var fieldOptions: [
         { key: "battery", label: qsTr("Battery") },
@@ -249,12 +256,13 @@ Item {
         property var points: []
         property color lineColor: Theme.glass.onPictureOk
         property color valueColor: Theme.glass.onPictureText
+        property color detailColor: Theme.alpha(Theme.glass.onPictureText, 0.62)
 
         Layout.fillWidth: true
         radius: Theme.radius.sm
-        color: Theme.glass.noPictureCard
+        color: Theme.alpha(Theme.glass.noPictureCard, Theme.glass.noPictureCard.a * root.drawerSurfaceScale)
         border.width: Theme.size.stroke
-        border.color: Theme.glass.noPictureEdge
+        border.color: Theme.alpha(Theme.glass.noPictureEdge, Theme.glass.noPictureEdge.a * root.drawerSurfaceScale)
         implicitHeight: metricCol.implicitHeight + 2 * Theme.space.xs
 
         ColumnLayout {
@@ -316,7 +324,7 @@ Item {
                 visible: metric.detail !== ""
                 textFormat: Text.PlainText
                 text: metric.detail
-                color: Theme.alpha(Theme.glass.onPictureText, 0.62)
+                color: metric.detailColor
                 font: Theme.type.cap.figures
                 elide: Text.ElideRight
             }
@@ -327,10 +335,11 @@ Item {
         anchors.fill: parent
         level: GlassPanel.Thick
         radius: Theme.radius.lg
-        frosted: true
+        frosted: root.drawerOpacity > 0
         outlined: false
-        tintOverride: Theme.glass.onPicture
-        shadowed: true
+        tintOverride: Theme.alpha(Theme.glass.onPicture, 1.0)
+        shadowed: root.drawerOpacity > 0
+        opacity: root.drawerAlpha
     }
 
     Rectangle {
@@ -338,7 +347,9 @@ Item {
         radius: Theme.radius.lg
         color: "transparent"
         border.width: Theme.size.stroke
-        border.color: root.drawerPinned ? Theme.colors.accentLine : Theme.glass.onPictureEdge
+        border.color: root.drawerPinned
+                      ? Theme.colors.accentLine
+                      : Theme.alpha(Theme.glass.onPictureEdge, Theme.glass.onPictureEdge.a * root.drawerSurfaceScale)
     }
 
     MouseArea {
@@ -504,7 +515,7 @@ Item {
             Layout.fillWidth: true
             visible: root.settingsOpen
             radius: Theme.radius.sm
-            color: Theme.glass.noPictureCard
+            color: Theme.alpha(Theme.glass.onPicture, Math.max(Theme.glass.onPicture.a, root.drawerAlpha))
             border.width: Theme.size.stroke
             border.color: Theme.glass.onPictureEdge
             implicitHeight: settingsCol.implicitHeight + 2 * Theme.space.xs
@@ -617,6 +628,68 @@ Item {
                         }
                     }
                 }
+
+                Rectangle {
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: Theme.size.stroke
+                    color: Theme.glass.onPictureEdge
+                }
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Theme.space.xs
+
+                    Text {
+                        Layout.fillWidth: true
+                        textFormat: Text.PlainText
+                        text: qsTr("Opacity")
+                        color: Theme.alpha(Theme.glass.onPictureText, 0.78)
+                        font: Theme.type.capMedium.font
+                    }
+
+                    Text {
+                        objectName: "statsDrawerOpacityValue"
+                        textFormat: Text.PlainText
+                        text: qsTr("%1%").arg(root.drawerOpacity)
+                        color: Theme.alpha(Theme.glass.onPictureText, 0.78)
+                        font: Theme.type.cap.figures
+                    }
+
+                    DrawerButton {
+                        objectName: "statsDrawerResetOpacityButton"
+                        iconName: "reset"
+                        toolTip: qsTr("Reset opacity")
+                        onClicked: {
+                            root.draftOpacity = -1
+                            AppSettings.setValue("display.statsDrawerOpacity", 60)
+                        }
+                    }
+                }
+
+                Slider {
+                    id: opacitySlider
+
+                    objectName: "statsDrawerOpacitySlider"
+                    Layout.fillWidth: true
+                    from: 0
+                    to: 100
+                    stepSize: 5
+                    showValue: false
+                    value: root.savedDrawerOpacity
+                    Accessible.name: qsTr("Opacity")
+                    onMoved: value => {
+                        root.draftOpacity = Math.round(value)
+                    }
+                    onValueEdited: value => {
+                        const next = Math.max(0, Math.min(100, Math.round(value)))
+                        root.draftOpacity = -1
+                        AppSettings.setValue("display.statsDrawerOpacity", next)
+                    }
+                    onPressedChanged: {
+                        if (!opacitySlider.pressed)
+                            root.draftOpacity = -1
+                    }
+                }
             }
         }
 
@@ -726,6 +799,8 @@ Item {
                                               Theme.glass.onPictureOk)
                     valueColor: root.toneColor(root.telemetry !== null ? (root.telemetry.current.batteryTone ?? "normal") : "normal",
                                                Theme.glass.onPictureText)
+                    detailColor: root.toneColor(root.telemetry !== null ? (root.telemetry.current.batteryTone ?? "normal") : "normal",
+                                                Theme.alpha(Theme.glass.onPictureText, 0.62))
                 }
 
                 MetricRow {

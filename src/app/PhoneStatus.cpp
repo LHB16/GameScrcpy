@@ -89,7 +89,12 @@ QString PhoneStatus::textFor(const QString& fields, const QVariantMap& telemetry
             }
         } else if (field == u"charging") {
             if (charging) {
-                parts.append(tr("Charging"));
+                QString state;
+                if (usableTelemetryText(telemetry, QStringLiteral("chargingStateText"), state)) {
+                    parts.append(state);
+                } else {
+                    parts.append(tr("Charging"));
+                }
             }
         } else if (field == u"temp") {
             if (temperatureDeciC) {

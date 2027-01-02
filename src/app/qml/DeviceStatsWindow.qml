@@ -97,6 +97,7 @@ Window {
         property var points: []
         property color lineColor: Theme.colors.accent
         property color valueColor: Theme.colors.textPrimary
+        property color detailColor: Theme.colors.textTertiary
 
         radius: Theme.radius.md
         color: Theme.colors.bgRaised
@@ -163,7 +164,7 @@ Window {
                 visible: metric.detail !== ""
                 textFormat: Text.PlainText
                 text: metric.detail
-                color: Theme.colors.textTertiary
+                color: metric.detailColor
                 font: Theme.type.cap.figures
                 elide: Text.ElideRight
             }
@@ -450,6 +451,7 @@ Window {
                     points: root.telemetry.batterySeries
                     lineColor: root.toneColor(root.telemetry.current.batteryTone ?? "normal", Theme.colors.success)
                     valueColor: root.toneColor(root.telemetry.current.batteryTone ?? "normal", Theme.colors.textPrimary)
+                    detailColor: root.toneColor(root.telemetry.current.batteryTone ?? "normal", Theme.colors.textTertiary)
                 }
 
                 MetricCard {

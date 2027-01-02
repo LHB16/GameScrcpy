@@ -407,6 +407,7 @@ struct Display {
     bool statsDrawerPinned = false;
     std::int32_t statsDrawerX = -1;
     std::int32_t statsDrawerY = -1;
+    std::int32_t statsDrawerOpacity = 60;
     std::int32_t noPictureMouseScale = 100;
     bool cameraGlow = true;
     bool screenOffWhileMirroring = false;
@@ -499,6 +500,12 @@ struct Display {
         v.integer("statsDrawerY", m.statsDrawerY, -1, 1000,
                   {.title = GS_TRANSLATE_NOOP("Settings", "Device stats panel Y position"),
                    .keywords = GS_TRANSLATE_NOOP("Settings", "device stats position y vertical overlay"),
+                   .group = Group::Window,
+                   .live = true});
+        v.integer("statsDrawerOpacity", m.statsDrawerOpacity, 0, 100,
+                  {.title = GS_TRANSLATE_NOOP("Settings", "Device stats panel opacity"),
+                   .keywords = GS_TRANSLATE_NOOP("Settings", "device stats opacity transparency alpha background "
+                                                             "overlay"),
                    .group = Group::Window,
                    .live = true});
         v.integer("noPictureMouseScale", m.noPictureMouseScale, 10, 200,
@@ -1533,6 +1540,9 @@ inline constexpr std::array<std::string_view, 2> kCaptureLandscapeNames{"left", 
 enum class CaptureKind : std::uint8_t { Automatic, CaptureCard, NotCaptureCard };
 inline constexpr std::array<std::string_view, 3> kCaptureKindNames{"automatic", "captureCard", "notCaptureCard"};
 
+enum class BatteryCurrentPolarity : std::uint8_t { Unknown, Standard, Inverted };
+inline constexpr std::array<std::string_view, 3> kBatteryCurrentPolarityNames{"unknown", "standard", "inverted"};
+
 struct CaptureSettings {
     static constexpr std::size_t kMaxTouchLength = 4 + 64 + 1 + 64 + 1 + 64;
     static constexpr std::size_t kMaxPhoneLength = 128;
@@ -1627,6 +1637,7 @@ struct DeviceSettings {
     LinkWay lastLink = LinkWay::None;
     std::int64_t lastConnected = 0;
     std::string lastAddress;
+    BatteryCurrentPolarity batteryCurrentPolarity = BatteryCurrentPolarity::Unknown;
 
     template <typename V, typename Self>
     static void visit(V& v, Self& m)
@@ -1650,6 +1661,7 @@ struct DeviceSettings {
         v.choice("lastLink", m.lastLink, kLinkWayNames);
         v.integer("lastConnected", m.lastConnected, 0, kMaxTime);
         v.text("lastAddress", m.lastAddress, kMaxAddressLength);
+        v.choice("batteryCurrentPolarity", m.batteryCurrentPolarity, kBatteryCurrentPolarityNames);
     }
 
     friend bool operator==(const DeviceSettings&, const DeviceSettings&) = default;
